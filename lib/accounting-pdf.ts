@@ -149,7 +149,8 @@ export async function accountingPdf(entries: AccountingPdfEntry[], label: string
   }
 
   // ── สรุปยอดท้ายรายงาน ──
-  const summaryHeight = 310;
+  // ตาราง 3x3 อ่านง่าย: แถว = ของร้าน / มัดจำ / รวม · คอลัมน์ = รับเข้า / จ่ายออก / คงเหลือ
+  const summaryHeight = 190;
   if (doc.y + summaryHeight > bottom()) {
     doc.addPage();
     doc.y = 36;
@@ -157,73 +158,47 @@ export async function accountingPdf(entries: AccountingPdfEntry[], label: string
     doc.y += 18;
   }
   const top = doc.y;
-  doc.font('ThaiBold').fontSize(14).fillColor(COLOR.text).text('สรุปยอดท้ายรายงาน', left, top);
-  doc.font('Thai').fontSize(9).fillColor(COLOR.muted)
-    .text('เงินมัดจำเป็นเงินของลูกค้าที่ฝากไว้ ต้องคืนเมื่อคืนชุด จึงแยกออกจากรายรับของร้าน', left, top + 20);
+  doc.font('ThaiBold').fontSize(14).fillColor(COLOR.text).text('สรุปยอด', left, top);
 
-  // การ์ด 3 ใบ: รายรับร้าน / มัดจำ / รวมเงินรับทั้งหมด
-  const cardTop = top + 40;
-  const gap = 12;
-  const cardWidth = (tableWidth - gap * 2) / 3;
-  const cardHeight = 92;
-  const drawCard = (
-    index: number,
-    title: string,
-    amount: number,
-    lines: [string, number][],
-    fg: string,
-    bg: string,
-  ) => {
-    const x = left + index * (cardWidth + gap);
-    doc.lineWidth(1.5).rect(x, cardTop, cardWidth, cardHeight).fillAndStroke(bg, fg);
-    doc.lineWidth(1);
-    doc.rect(x, cardTop, cardWidth, 5).fill(fg);
-    doc.font('ThaiBold').fontSize(10).fillColor(fg).text(title, x + 10, cardTop + 12, { width: cardWidth - 20, lineBreak: false });
-    doc.font('ThaiBold').fontSize(18).fillColor(fg).text(`${money(amount)} บาท`, x + 10, cardTop + 28, { width: cardWidth - 20, lineBreak: false });
-    lines.forEach(([lineTitle, value], lineIndex) => {
-      const ly = cardTop + 56 + lineIndex * 14;
-      doc.font('Thai').fontSize(8.5).fillColor(COLOR.muted).text(lineTitle, x + 10, ly, { width: cardWidth - 120, lineBreak: false });
-      doc.font('Thai').fontSize(8.5).fillColor(COLOR.text).text(`${money(value)} บาท`, x + cardWidth - 120, ly, { width: 110, align: 'right', lineBreak: false });
-    });
-  };
-  drawCard(0, '① รายรับของร้าน (ไม่รวมมัดจำ)', summary.income, [
-    ['รายจ่ายของร้าน (ไม่รวมคืนมัดจำ)', summary.expense],
-    ['กำไร/คงเหลือของร้าน', summary.shopNet],
-  ], COLOR.income, COLOR.incomeBg);
-  drawCard(1, '② เงินมัดจำที่รับ', summary.depositReceived, [
-    ['คืนมัดจำให้ลูกค้าแล้ว', summary.depositRefunded],
-    ['มัดจำคงเหลือ (ยังต้องคืนลูกค้า)', summary.depositHeld],
-  ], COLOR.deposit, COLOR.depositBg);
-  drawCard(2, '①+② รวมเงินรับทั้งหมด', summary.totalReceived, [
-    ['รวมเงินจ่ายทั้งหมด (รวมคืนมัดจำ)', summary.totalPaid],
-    ['เงินคงเหลือจริงทั้งหมด', summary.net],
-  ], COLOR.total, COLOR.headBg);
-
-  // ตารางสรุปละเอียด
-  const summaryRows: { title: string; amount: number; color: string; bg: string; bold?: boolean }[] = [
-    { title: 'รายรับของร้าน (ไม่รวมมัดจำ)', amount: summary.income, color: COLOR.income, bg: '#fff' },
-    { title: 'รับเงินมัดจำ / เงินประกัน', amount: summary.depositReceived, color: COLOR.deposit, bg: COLOR.depositBg },
-    { title: 'รวมเงินรับทั้งหมด (รายรับ + มัดจำ)', amount: summary.totalReceived, color: COLOR.text, bg: COLOR.headBg, bold: true },
-    { title: 'รายจ่ายของร้าน (ไม่รวมคืนมัดจำ)', amount: summary.expense, color: COLOR.expense, bg: '#fff' },
-    { title: 'คืนเงินมัดจำ / เงินประกัน', amount: summary.depositRefunded, color: COLOR.deposit, bg: COLOR.depositBg },
-    { title: 'รวมเงินจ่ายทั้งหมด (รายจ่าย + คืนมัดจำ)', amount: summary.totalPaid, color: COLOR.text, bg: COLOR.headBg, bold: true },
-    { title: 'มัดจำคงเหลือที่ต้องคืนลูกค้า (รับมัดจำ − คืนมัดจำ)', amount: summary.depositHeld, color: COLOR.deposit, bg: COLOR.depositBg, bold: true },
-    { title: 'คงเหลือสุทธิ (รับทั้งหมด − จ่ายทั้งหมด)', amount: summary.net, color: COLOR.text, bg: COLOR.headBg, bold: true },
+  const labelWidth = 220;
+  const valueWidth = (tableWidth - labelWidth) / 3;
+  const headHeight = 26;
+  const rowH = 32;
+  const gridTop = top + 26;
+  const grid: { title: string; note: string; values: number[]; fg: string; bg: string; bold?: boolean }[] = [
+    { title: 'ของร้าน', note: 'ไม่รวมมัดจำ', values: [summary.income, summary.expense, summary.shopNet], fg: COLOR.income, bg: '#fff' },
+    { title: 'เงินมัดจำลูกค้า', note: 'คงเหลือ = ยังต้องคืนลูกค้า', values: [summary.depositReceived, summary.depositRefunded, summary.depositHeld], fg: COLOR.deposit, bg: COLOR.depositBg },
+    { title: 'รวมทั้งหมด', note: 'ร้าน + มัดจำ', values: [summary.totalReceived, summary.totalPaid, summary.net], fg: COLOR.text, bg: COLOR.headBg, bold: true },
   ];
-  doc.y = cardTop + cardHeight + 12;
-  summaryRows.forEach(row => {
-    if (doc.y + 20 > bottom()) {
-      doc.addPage();
-      doc.y = 36;
-    }
-    const y = doc.y;
-    doc.rect(left, y, tableWidth, 20).fillAndStroke(row.bg, '#d8dfe8');
-    doc.font(row.bold ? 'ThaiBold' : 'Thai').fontSize(9.5).fillColor(row.color)
-      .text(row.title, left + 8, y + 5, { width: 500, lineBreak: false });
-    doc.font(row.bold ? 'ThaiBold' : 'Thai').fontSize(9.5).fillColor(row.color)
-      .text(`${money(row.amount)} บาท`, left + 500, y + 5, { width: tableWidth - 508, align: 'right', lineBreak: false });
-    doc.y = y + 20;
+
+  // หัวตาราง
+  let hx = left;
+  ['', 'รับเข้า', 'จ่ายออก', 'คงเหลือ'].forEach((title, index) => {
+    const width = index === 0 ? labelWidth : valueWidth;
+    doc.rect(hx, gridTop, width, headHeight).fillAndStroke(COLOR.headBg, COLOR.headLine);
+    doc.font('ThaiBold').fontSize(11).fillColor(COLOR.text)
+      .text(title, hx + 10, gridTop + 7, { width: width - 20, align: index === 0 ? 'left' : 'right', lineBreak: false });
+    hx += width;
   });
+
+  grid.forEach((row, rowIndex) => {
+    const y = gridTop + headHeight + rowIndex * rowH;
+    doc.rect(left, y, tableWidth, rowH).fillAndStroke(row.bg, COLOR.headLine);
+    if (row.fg === COLOR.deposit) doc.rect(left, y, 5, rowH).fill(COLOR.deposit);
+    doc.font('ThaiBold').fontSize(12).fillColor(row.fg).text(row.title, left + 12, y + 4, { width: labelWidth - 20, lineBreak: false });
+    doc.font('Thai').fontSize(8).fillColor(COLOR.muted).text(row.note, left + 12, y + 19, { width: labelWidth - 20, lineBreak: false });
+    row.values.forEach((value, index) => {
+      const x = left + labelWidth + index * valueWidth;
+      doc.moveTo(x, y).lineTo(x, y + rowH).strokeColor(COLOR.headLine).stroke();
+      const isBalance = index === 2;
+      doc.font(row.bold || isBalance ? 'ThaiBold' : 'Thai').fontSize(isBalance ? 13 : 12)
+        .fillColor(row.fg === COLOR.income ? (index === 1 ? COLOR.expense : COLOR.income) : row.fg)
+        .text(money(value), x + 10, y + 9, { width: valueWidth - 20, align: 'right', lineBreak: false });
+    });
+  });
+  doc.font('Thai').fontSize(9).fillColor(COLOR.muted)
+    .text('หน่วย: บาท · เงินมัดจำเป็นเงินของลูกค้าที่ฝากไว้ ต้องคืนเมื่อคืนชุด จึงแยกออกจากรายรับของร้าน',
+      left, gridTop + headHeight + grid.length * rowH + 8, { width: tableWidth });
   doc.end();
   return done;
 }

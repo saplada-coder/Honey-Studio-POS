@@ -44,3 +44,20 @@ test('deposits stop being held when the dress is returned; overdue refunds remai
   const t=dashboardTotals([{...rental,end:today},{...rental,id:'late',end:'2026-10-15'},{...rental,id:'returned',status:'คืนแล้ว'},{...rental,id:'stock-returned',stockReturned:true}],[],today);
   assert.equal(t.depositTotal,500);assert.equal(t.depositDue,500);assert.equal(t.due.length,2);
 });
+test('period income matches accounting: record date (Thai time), paid only, fee + fine + damage',async()=>{
+  const {rentalAccountingEntries}=await import('./rental-accounting');
+  const {accountingSummary}=await import('./accounting-summary');
+  const base={...rental,item:'ชุด',fine:0,damage:0,paymentSlip:'',updatedAt:'2026-11-20T03:00:00Z'};
+  const rows=[
+    {...base,id:'fine',fee:250,fine:50,createdAt:'2026-11-13T03:00:00Z'},
+    {...base,id:'old-pickup',start:'2026-06-11',fee:250,createdAt:'2026-11-05T03:00:00Z'},
+    {...base,id:'thai-midnight',fee:100,damage:20,createdAt:'2026-10-31T18:00:00Z'}, // 1 พ.ย. 01:00 เวลาไทย
+    {...base,id:'unpaid',fee:999,paymentStatus:'รอชำระ',createdAt:'2026-11-10T03:00:00Z'},
+    {...base,id:'next-month',fee:400,createdAt:'2026-12-01T03:00:00Z'},
+  ];
+  const p=rentalPeriodTotals(rows,today,'2026-11');
+  assert.equal(p.paidIncome,670);assert.equal(p.paidFine,50);assert.equal(p.paidDamage,20);assert.equal(p.pendingIncome,999);
+  assert.deepEqual(p.extraRows.map(r=>r.id),['fine','thai-midnight']);
+  const nov=rentalAccountingEntries(rows).filter(e=>e.date.startsWith('2026-11'));
+  assert.equal(accountingSummary(nov).income,p.paidIncome);
+});
