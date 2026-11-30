@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import {
   LayoutDashboard, Shirt, Boxes, Users, ShoppingBag, Truck, CalendarDays,
   Wallet, BarChart3, UserCog, Menu, X, Search, Plus, Bell, QrCode, Printer,
@@ -27,7 +27,7 @@ import ProductSelect from '../product-select';
 import {memberName,memberPhone} from '@/lib/member-identity';
 import { productMeasurements, rentalPrice, validateRentPrices } from '@/lib/product-details';
 import { dashboardTotals, rentalPeriodTotals } from '@/lib/dashboard-totals';
-import { accountingSummary, depositSummaryText, expenseBreakdown, isDepositEntry } from '@/lib/accounting-summary';
+import { accountingSummary, depositDetail, depositSummaryText, expenseBreakdown, isDepositEntry, withDepositPeriod } from '@/lib/accounting-summary';
 import {groupRentalCards} from '@/lib/rental-groups';
 import { thaiToday } from '@/lib/booking-availability';
 import { productSearch } from '@/lib/product-search';
@@ -1237,7 +1237,7 @@ const NO_MONTH = "ไม่ระบุเดือน";
 const monthlyRows = (txns) =>
   Object.values(
     txns.reduce((m, t) => {
-      const mo = thMonthOf(t.date);
+      const mo = thMonthOf(t.periodDate || t.date); // คืนมัดจำ นับเข้าเดือนที่รับมัดจำ
       const k = mo?.key || NO_MONTH;
       // in/out = ของร้าน (ไม่รวมมัดจำ) · depIn/depOut = รับ/คืนมัดจำ — สูตรเดียวกับ PDF
       m[k] = m[k] || { key: k, sort: mo?.sort ?? -1, in: 0, out: 0, depIn: 0, depOut: 0, n: 0 };
@@ -1254,7 +1254,7 @@ const monthlyRows = (txns) =>
 const DEP = { fg: "#6a3fa0", bg: "#F4EDFC" };
 // สรุปแบบอ่านง่าย (เหมือน PDF): ร้านได้เงินจริง ตัวใหญ่ → เงินมัดจำแยกไว้ → เงินเข้า-ออกรวมเป็นบรรทัดเล็ก
 function AccountSummaryCards({ s, compact = false, entries = null }) {
-  const dep = depositSummaryText(s);
+  const dep = depositSummaryText(s, depositDetail(entries || []));
   return (
     <div className="space-y-2.5">
       {/* งบสั้นๆ: รายรับ − ค่าใช้จ่ายแต่ละหมวด = ร้านได้เงินจริง (เหมือน PDF) */}
@@ -1293,12 +1293,13 @@ function AccountSummaryCards({ s, compact = false, entries = null }) {
       <div className="rounded-xl p-3 flex flex-wrap items-center justify-between gap-2" style={{ background: DEP.bg, borderLeft: "4px solid " + DEP.fg }}>
         <div className="min-w-0">
           <div className="text-xs md:text-sm font-bold" style={{ color: DEP.fg }}>เงินมัดจำลูกค้า (ไม่ใช่เงินของร้าน)</div>
-          <div className="text-[11px] md:text-xs mt-0.5" style={{ color: C.charcoal }}>รับมัดจำ {baht(s.depositReceived)} · คืนมัดจำ {baht(s.depositRefunded)}</div>
+          <div className="text-[11px] md:text-xs mt-0.5" style={{ color: C.charcoal }}>{dep.line}</div>
         </div>
         <div className="text-right">
           <div className="text-xs md:text-sm font-bold" style={{ color: DEP.fg }}>{dep.title}</div>
           <div className="text-[10px] md:text-[11px]" style={{ color: C.taupe }}>{dep.note}</div>
         </div>
+        {dep.prev && <div className="w-full text-[11px] md:text-xs" style={{ color: DEP.fg }}>{dep.prev}</div>}
       </div>
       <p className="text-[11px]" style={{ color: C.taupe }}>เงินเข้า-ออกจริงทั้งหมด (รวมมัดจำ): รับ {baht(s.totalReceived)} − จ่าย {baht(s.totalPaid)} = {baht(s.net)} — ยอดตรงกับไฟล์ PDF</p>
     </div>
@@ -1342,7 +1343,7 @@ function Dashboard({ go, products = [], rentals = [], orders = [], txns = [], ro
   const rentalPeriod=rentalView==='day'?rentalDay:rentalView==='month'?rentalMonth:rentalYear;
   const periodTotals=rentalPeriodTotals(rentals,thaiToday(),rentalPeriod);
   const canSeeMoney = pagesForRole(role).includes("accounting");
-  const monthAsc = monthlyRows(txns);
+  const monthAsc = monthlyRows(withDepositPeriod(txns));
   const totalIn = monthAsc.reduce((s, r) => s + r.in, 0);
   const totalOut = monthAsc.reduce((s, r) => s + r.out, 0);
   const totalDepHeld = monthAsc.reduce((s, r) => s + r.depIn - r.depOut, 0);
@@ -2324,7 +2325,9 @@ const repayFields = (isEdit, names = []) => [
   { key: "slips", label: "แนบสลิปโอนคืน (สูงสุด 5 รูป)", type: "images", max: 5 },
 ];
 
-function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
+function Accounting({ txns: rawTxns = [], repays = [], saveEntity, deleteEntity }) {
+  // ยอดแต่ละเดือนไม่ปนกัน: คืนมัดจำนับเข้าเดือนที่รับมัดจำ (periodDate) — วันที่จริงของรายการยังแสดงตามเดิม
+  const txns = useMemo(() => withDepositPeriod(rawTxns), [rawTxns]);
   const [accountSection, setAccountSection] = useState('ledger');
   const [form, setForm] = useState(null);
   const [del, setDel] = useState(null);
@@ -2334,7 +2337,7 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
   const [repayForm, setRepayForm] = useState(null); // ฟอร์มบันทึกการโอนคืนเงินสำรองจ่าย
   const [delRepay, setDelRepay] = useState(null);
 
-  const monthKey = (t) => thMonthOf(t.date)?.key || NO_MONTH;
+  const monthKey = (t) => thMonthOf(t.periodDate || t.date)?.key || NO_MONTH;
   const byMonth = (t) => !month || monthKey(t) === month;
 
   const visible = txns.filter(byMonth);
@@ -2362,6 +2365,8 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
   // ===== สรุปรายเดือน =====
   const monthAsc = monthlyRows(txns);        // เก่า→ใหม่ สำหรับกราฟ
   const monthRows = [...monthAsc].reverse(); // ใหม่→เก่า สำหรับตาราง
+  // มัดจำที่รับในเดือนนั้นแล้วยังไม่คืน (จับคู่รับ/คืนของรายการเช่าเดียวกัน ข้ามเดือนได้)
+  const depHeldByMonth = depositDetail(txns).heldEntries.reduce((m, e) => { const k = monthKey(e); m[k] = (m[k] || 0) + (Number(e.amt) || 0); return m; }, {});
 
   // ===== รายชื่อให้เลือกในช่อง ผู้เบิก/ผู้โอน =====
   // รายชื่อหลักตายตัว (PAYER_NAMES) + ชื่ออื่นที่เคยกรอกไว้ในบัญชี (เผื่อข้อมูลเก่า) → สะกดตรงกันทุกครั้ง
@@ -2376,7 +2381,8 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
   const catOptions = [...TXN_CATS, ...new Set(txns.map((t) => String(t.cat || "").trim()).filter((c) => c && !TXN_CATS.includes(c)))];
 
   const openAdd = () => setForm({ mode: "add", data: { id: genId("T-"), type: "in", date: todayTH() } });
-  const openEdit = (t) => setForm({ mode: "edit", data: t });
+  // periodDate ใช้จัดเดือนเท่านั้น ไม่ส่งไปบันทึก
+  const openEdit = ({ periodDate, ...t }) => setForm({ mode: "edit", data: t });
   const openAddRepay = () => setRepayForm({ mode: "add", data: { id: genId("AR-"), date: todayTH() } });
   const pickMonth = (k) => setMonth((cur) => (cur === k ? "" : k));
 
@@ -2408,9 +2414,15 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
       { "รายการ": "ร้านได้เงินจริง (กำไรของร้าน) = รายรับ − รายจ่าย ไม่นับมัดจำ", "บาท": s.shopNet },
       { "รายการ": "   รายรับของร้าน", "บาท": s.income },
       { "รายการ": "   รายจ่ายของร้าน", "บาท": s.expense },
-      { "รายการ": "เงินมัดจำลูกค้า (ไม่ใช่เงินของร้าน) — รับมัดจำ", "บาท": s.depositReceived },
-      { "รายการ": "   คืนมัดจำ", "บาท": s.depositRefunded },
-      { "รายการ": `   ${depositSummaryText(s).title.replace(/ [\d,.]+ บาท$/, "")} (${depositSummaryText(s).note})`, "บาท": Math.abs(s.depositHeld) },
+      ...(() => {
+        const d = depositDetail(list);
+        return [
+          { "รายการ": `เงินมัดจำลูกค้า (ไม่ใช่เงินของร้าน) — รับมัดจำ (${d.receivedCount} รายการ)`, "บาท": s.depositReceived },
+          { "รายการ": `   คืนแล้ว (${d.refundedThisCount} รายการ)`, "บาท": d.refundedThis },
+          { "รายการ": `   ยังไม่คืน${d.heldNames.length ? ` (${d.heldNames.join(", ")})` : ""}`, "บาท": d.held },
+          ...(d.prevRefund > 0 ? [{ "รายการ": `   คืนมัดจำที่รับไว้ก่อนช่วงนี้ (${d.prevNames.join(", ")})`, "บาท": d.prevRefund }] : []),
+        ];
+      })(),
       { "รายการ": "เงินเข้า-ออกจริงทั้งหมด (รวมมัดจำ)", "บาท": s.net },
     ];
     const summary = monthRows.map((r) => ({ "เดือน": r.key, "รายรับร้าน (ไม่รวมมัดจำ)": r.in, "รายจ่ายร้าน (ไม่รวมคืนมัดจำ)": r.out, "รับมัดจำ": r.depIn, "คืนมัดจำ": r.depOut, "มัดจำคงเหลือ": r.depIn - r.depOut, "คงเหลือสุทธิ": r.in - r.out + r.depIn - r.depOut, "จำนวนรายการ": r.n }));
@@ -2445,6 +2457,7 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           label: month || 'ทั้งหมด',
+          // ส่งรายการคืนมัดจำของเดือนนี้ไปด้วย (อาจคืนเดือนถัดไป) เพื่อให้ PDF จับคู่รับ/คืนได้ครบ
           entries: visible.map(({ date, desc, cat, type, amt }) => ({ date, desc, cat, type, amt })),
         }),
       });
@@ -2634,7 +2647,7 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
                       <th className="text-left font-medium py-1.5">เดือน</th>
                       <th className="text-right font-medium py-1.5">รายรับร้าน</th>
                       <th className="text-right font-medium py-1.5">รายจ่ายร้าน</th>
-                      <th className="text-right font-medium py-1.5" style={{ color: DEP.fg }}>มัดจำคงเหลือ</th>
+                      <th className="text-right font-medium py-1.5" style={{ color: DEP.fg }}>มัดจำยังไม่คืน</th>
                       <th className="text-right font-medium py-1.5">คงเหลือสุทธิ</th>
                       <th className="text-right font-medium py-1.5 hidden md:table-cell">รายการ</th>
                     </tr>
@@ -2649,7 +2662,7 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
                         </td>
                         <td className="py-2 text-right whitespace-nowrap" style={{ color: r.in ? C.green : C.taupe }}>{baht(r.in)}</td>
                         <td className="py-2 text-right whitespace-nowrap" style={{ color: r.out ? C.red : C.taupe }}>{baht(r.out)}</td>
-                        <td className="py-2 text-right whitespace-nowrap" style={{ color: r.depIn - r.depOut ? DEP.fg : C.taupe, background: DEP.bg }} title={`รับมัดจำ ${baht(r.depIn)} · คืนมัดจำ ${baht(r.depOut)}`}>{baht(r.depIn - r.depOut)}</td>
+                        <td className="py-2 text-right whitespace-nowrap" style={{ color: depHeldByMonth[r.key] ? DEP.fg : C.taupe, background: DEP.bg }} title={`รับมัดจำ ${baht(r.depIn)} · คืนมัดจำ ${baht(r.depOut)}`}>{baht(depHeldByMonth[r.key] || 0)}</td>
                         <td className="py-2 text-right font-semibold whitespace-nowrap" style={{ color: r.in - r.out + r.depIn - r.depOut >= 0 ? C.charcoal : C.red }}>{baht(r.in - r.out + r.depIn - r.depOut)}</td>
                         <td className="py-2 text-right hidden md:table-cell" style={{ color: C.taupe }}>{r.n}</td>
                       </tr>
@@ -2660,7 +2673,7 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
                       </td>
                       <td className="py-2 text-right font-bold whitespace-nowrap" style={{ color: C.green }}>{baht(monthRows.reduce((s, r) => s + r.in, 0))}</td>
                       <td className="py-2 text-right font-bold whitespace-nowrap" style={{ color: C.red }}>{baht(monthRows.reduce((s, r) => s + r.out, 0))}</td>
-                      <td className="py-2 text-right font-bold whitespace-nowrap" style={{ color: DEP.fg, background: DEP.bg }}>{baht(monthRows.reduce((s, r) => s + r.depIn - r.depOut, 0))}</td>
+                      <td className="py-2 text-right font-bold whitespace-nowrap" style={{ color: DEP.fg, background: DEP.bg }}>{baht(depositDetail(txns).held)}</td>
                       <td className="py-2 text-right font-bold whitespace-nowrap">{baht(monthRows.reduce((s, r) => s + r.in - r.out + r.depIn - r.depOut, 0))}</td>
                       <td className="py-2 text-right font-bold hidden md:table-cell" style={{ color: C.taupe }}>{monthRows.reduce((s, r) => s + r.n, 0)}</td>
                     </tr>
@@ -2716,6 +2729,7 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
                   {t.desc}
                   {t.auto && <span className="text-[9px] px-1.5 py-0.5 rounded" style={{ background: C.goldBg, color: "#8a6d1f" }}>AUTO</span>}
                   {isDeposit && <span className="text-[10px] px-2 py-0.5 rounded-full font-bold" style={{ background: "#6a3fa0", color: "#fff" }}>มัดจำ</span>}
+                  {isDeposit && t.periodDate && t.periodDate !== t.date && <span className="text-[10px] px-2 py-0.5 rounded-full" style={{ background: DEP.bg, color: DEP.fg }}>นับในเดือนที่รับมัดจำ ({t.periodDate})</span>}
                   {/* แท็กบอก "แหล่งเงิน" — อยู่ข้างชื่อรายการเลย เห็นชัดที่สุด */}
                   {t.advance && (
                     <span className="text-[11px] px-2.5 py-1 rounded-full font-bold inline-flex items-center gap-1 whitespace-nowrap text-white" style={{ background: C.red }}>

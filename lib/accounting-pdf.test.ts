@@ -15,12 +15,22 @@ test('summary separates revenue from deposits and deposit refunds',()=>{
   });
 });
 
-test('deposit text explains held, over-refunded and balanced deposits',async()=>{
-  const {depositSummaryText}=await import('./accounting-summary');
-  assert.match(depositSummaryText({depositHeld:250}).title,/ยังต้องคืนลูกค้า/);
-  assert.match(depositSummaryText({depositHeld:-250}).title,/คืนมากกว่ารับ 250\.00/);
-  assert.match(depositSummaryText({depositHeld:-250}).note,/เดือนก่อน/);
-  assert.match(depositSummaryText({depositHeld:0}).title,/เท่ากัน/);
+test('deposits are matched per rental: refunded, not yet refunded, and refunds of earlier deposits',async()=>{
+  const {depositDetail,depositSummaryText}=await import('./accounting-summary');
+  const rows=[
+    {desc:'รับเงินมัดจำ R-1 · เมย์ · ชุด',type:'in',amt:350},
+    {desc:'คืนเงินมัดจำ R-1 · เมย์ · ชุด',type:'out',amt:350},
+    {desc:'รับเงินมัดจำ R-9143 · k.คิว · ชุด',type:'in',amt:250},
+    {desc:'คืนเงินมัดจำ R-OLD1 · k.หนึ่ง · ชุด',type:'out',amt:250},
+    {desc:'คืนเงินมัดจำ R-OLD2 · K.เนย · ชุด',type:'out',amt:250},
+    {desc:'ค่าเช่า R-1',type:'in',amt:500},
+  ];
+  const d=depositDetail(rows);
+  assert.equal(d.receivedCount,2);assert.equal(d.refundedThis,350);assert.equal(d.held,250);
+  assert.deepEqual(d.heldNames,['k.คิว']);assert.equal(d.prevRefund,500);assert.deepEqual(d.prevNames,['k.หนึ่ง','K.เนย']);
+  const t=depositSummaryText({depositReceived:600},d);
+  assert.match(t.title,/ยังไม่คืน 250\.00/);assert.equal(t.note,'k.คิว');assert.match(t.prev,/ก่อนช่วงนี้อีก 500\.00 บาท: k\.หนึ่ง, K\.เนย/);
+  assert.equal(depositSummaryText({depositReceived:350},depositDetail(rows.slice(0,2))).title,'คืนครบแล้ว');
 });
 
 test('expense breakdown groups shop expenses by category and skips deposit refunds',async()=>{
@@ -44,4 +54,20 @@ test('generates a PDF containing the deposit-highlighted rows and end summary',a
   ],'พฤศจิกายน 2569');
   assert.equal(Buffer.from(pdf).subarray(0,4).toString(),'%PDF');
   assert.ok(pdf.byteLength>1000);
+});
+
+test('shop deposits (e.g. sign maker) are expenses; customer refunds count in the month the deposit was received',async()=>{
+  const {isDepositEntry,withDepositPeriod}=await import('./accounting-summary');
+  assert.equal(isDepositEntry({desc:'มัดจำทำป้ายร้าน'}),false);
+  assert.equal(isDepositEntry({desc:'คืนค่ามัดจำ คุณมด'}),true);
+  assert.equal(isDepositEntry({desc:'รับเงินมัดจำ R-1 · เมย์'}),true);
+  assert.equal(isDepositEntry({desc:'เงินประกัน R-2'}),true);
+  const rows=withDepositPeriod([
+    {date:'2026-10-26',desc:'รับเงินมัดจำ R-A · k.หนึ่ง',type:'in',amt:250},
+    {date:'2026-11-02',desc:'คืนเงินมัดจำ R-A · k.หนึ่ง',type:'out',amt:250},
+    {date:'2026-11-03',desc:'คืนเงินมัดจำ R-X · ไม่มีคู่',type:'out',amt:100},
+    {date:'2026-11-04',desc:'ค่าน้ำ',type:'out',amt:50},
+  ]);
+  assert.deepEqual(rows.map(r=>r.periodDate),['2026-10-26','2026-10-26','2026-11-03','2026-11-04']);
+  assert.deepEqual(rows.map(r=>r.date),['2026-10-26','2026-11-02','2026-11-03','2026-11-04']);
 });
