@@ -27,6 +27,8 @@ import ProductSelect from '../product-select';
 import {memberName,memberPhone} from '@/lib/member-identity';
 import { productMeasurements, rentalPrice, validateRentPrices } from '@/lib/product-details';
 import { dashboardTotals, rentalPeriodTotals } from '@/lib/dashboard-totals';
+import { accountingSummary, isDepositEntry } from '@/lib/accounting-summary';
+import {groupRentalCards} from '@/lib/rental-groups';
 import { thaiToday } from '@/lib/booking-availability';
 import { productSearch } from '@/lib/product-search';
 import { rentalReceipt } from '@/lib/rental-receipt';
@@ -1011,7 +1013,7 @@ export default function App() {
         </aside>
       )}
 
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0" style={mobile ? { paddingLeft: 64 } : undefined}>
         {mobile && (
           <header className="sticky top-0 z-20 flex items-center justify-between px-4 h-14 border-b" style={{ background: "#fff", borderColor: C.line }}>
             <div className="flex items-center gap-2">
@@ -1022,7 +1024,7 @@ export default function App() {
           </header>
         )}
 
-        <main className="flex-1 px-4 md:px-7 py-5 md:py-7 pb-24 md:pb-7 max-w-7xl w-full mx-auto">
+        <main className="flex-1 px-3 md:px-7 py-5 md:py-7 pb-8 md:pb-7 max-w-7xl w-full mx-auto">
           {page === "dash" && <Dashboard {...ctx} go={go} />}
           {baseOf(page) === "products" && <Products key={page} {...ctx} mode={page === "products-rent" ? "rent" : page === "products-sell" ? "sell" : page === "products-australia" ? "australia" : "all"} />}
           {page === "customers" && <Customers {...ctx} />}
@@ -1035,15 +1037,19 @@ export default function App() {
           {page === "userman" && <UserMan {...ctx} />}
         </main>
 
+        {/* มือถือ: แถบเมนูแนวตั้งชิดซ้าย (เดิมอยู่ด้านล่าง) */}
         {mobile && (
-          <nav className="fixed bottom-0 left-0 right-0 z-30 border-t flex" style={{ background: "#fff", borderColor: C.line }}>
-            {navItems.slice(0, 4).map(n => (
-              <button key={n.id} onClick={() => go(n.id)} className="flex-1 flex flex-col items-center gap-0.5 py-2.5" style={{ color: baseOf(page) === n.id ? C.gold : C.taupe }}>
-                <n.icon size={20} /><span className="text-[10px]">{n.label}</span>
-              </button>
-            ))}
-            <button onClick={() => setMoreOpen(true)} className="flex-1 flex flex-col items-center gap-0.5 py-2.5" style={{ color: C.taupe }}>
-              <Menu size={20} /><span className="text-[10px]">เพิ่มเติม</span>
+          <nav className="fixed top-0 bottom-0 left-0 z-30 w-16 border-r flex flex-col items-stretch pt-16 pb-3 gap-1 overflow-y-auto" style={{ background: "#fff", borderColor: C.line }}>
+            {navItems.slice(0, 4).map(n => {
+              const on = baseOf(page) === n.id;
+              return (
+                <button key={n.id} onClick={() => go(n.id)} className="flex flex-col items-center gap-1 py-2.5 px-1 mx-1 rounded-xl" style={{ color: on ? C.gold : C.taupe, background: on ? C.goldBg : "transparent" }}>
+                  <n.icon size={20} /><span className="text-[10px] leading-tight text-center">{n.label}</span>
+                </button>
+              );
+            })}
+            <button onClick={() => setMoreOpen(true)} className="flex flex-col items-center gap-1 py-2.5 px-1 mx-1 rounded-xl" style={{ color: C.taupe }}>
+              <Menu size={20} /><span className="text-[10px] leading-tight text-center">เพิ่มเติม</span>
             </button>
           </nav>
         )}
@@ -1205,12 +1211,45 @@ const monthlyRows = (txns) =>
     txns.reduce((m, t) => {
       const mo = thMonthOf(t.date);
       const k = mo?.key || NO_MONTH;
-      m[k] = m[k] || { key: k, sort: mo?.sort ?? -1, in: 0, out: 0, n: 0 };
-      m[k][t.type === "in" ? "in" : "out"] += t.amt;
+      // in/out = ของร้าน (ไม่รวมมัดจำ) · depIn/depOut = รับ/คืนมัดจำ — สูตรเดียวกับ PDF
+      m[k] = m[k] || { key: k, sort: mo?.sort ?? -1, in: 0, out: 0, depIn: 0, depOut: 0, n: 0 };
+      const amt = Number(t.amt) || 0;
+      const dep = isDepositEntry(t);
+      if (t.type === "in") m[k][dep ? "depIn" : "in"] += amt;
+      else m[k][dep ? "depOut" : "out"] += amt;
       m[k].n++;
       return m;
     }, {})
   ).sort((a, b) => a.sort - b.sort);
+
+// สรุปยอดบัญชี — หน้าตา/สูตรเดียวกับ "สรุปยอดท้ายรายงาน" ใน PDF (ใช้ accountingSummary ตัวเดียวกัน)
+const DEP = { fg: "#6a3fa0", bg: "#F4EDFC" };
+function AccountSummaryCards({ s, compact = false }) {
+  const card = (title, amount, lines, fg, bg) => (
+    <div className="rounded-xl p-3 md:p-4 border-2" style={{ borderColor: fg, background: bg }}>
+      <div className="text-xs font-bold" style={{ color: fg }}>{title}</div>
+      <div className={(compact ? "text-base" : "text-lg md:text-xl") + " font-bold mt-1 break-words"} style={{ color: fg }}>{baht(amount)}</div>
+      <div className="mt-2 space-y-1">
+        {lines.map(([label, value]) => (
+          <div key={label} className="flex justify-between gap-2 text-[11px] md:text-xs">
+            <span style={{ color: C.taupe }}>{label}</span>
+            <span className="font-medium whitespace-nowrap" style={{ color: C.charcoal }}>{baht(value)}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+  return (
+    <div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        {card("① รายรับของร้าน (ไม่รวมมัดจำ)", s.income, [["รายจ่ายของร้าน (ไม่รวมคืนมัดจำ)", s.expense], ["กำไร/คงเหลือของร้าน", s.shopNet]], C.green, C.greenBg)}
+        {card("② เงินมัดจำที่รับ", s.depositReceived, [["คืนมัดจำให้ลูกค้าแล้ว", s.depositRefunded], ["มัดจำคงเหลือ (ยังต้องคืนลูกค้า)", s.depositHeld]], DEP.fg, DEP.bg)}
+        {card("①+② รวมเงินรับทั้งหมด", s.totalReceived, [["รวมเงินจ่ายทั้งหมด (รวมคืนมัดจำ)", s.totalPaid], ["เงินคงเหลือจริงทั้งหมด", s.net]], "#8a6d1f", C.goldBg)}
+      </div>
+      <p className="text-[11px] mt-2" style={{ color: C.taupe }}>เงินมัดจำเป็นเงินของลูกค้าที่ฝากไว้ ต้องคืนเมื่อคืนชุด จึงแยกออกจากรายรับของร้าน — ยอดตรงกับไฟล์ PDF</p>
+    </div>
+  );
+}
 
 // กราฟแท่งรายรับ/รายจ่ายรายเดือน — โชว์ตัวเลขบนหัวแท่งเลย ไม่ต้องเอาเมาส์ชี้
 // ⚠️ ต้องปิด animation ของ Bar ไม่งั้น LabelList อาจไม่ถูกวาด (Chrome ไม่ repaint <g> ที่ mount ตอนว่าง)
@@ -1252,6 +1291,7 @@ function Dashboard({ go, products = [], rentals = [], orders = [], txns = [], ro
   const monthAsc = monthlyRows(txns);
   const totalIn = monthAsc.reduce((s, r) => s + r.in, 0);
   const totalOut = monthAsc.reduce((s, r) => s + r.out, 0);
+  const totalDepHeld = monthAsc.reduce((s, r) => s + r.depIn - r.depOut, 0);
   // ===== ตัวเลขทั้งหมดคิดจากข้อมูลจริง (เดิมเป็นค่าฮาร์ดโค้ด) =====
   const totals = dashboardTotals(rentals,orders,thaiToday());
   const {sellToday,rentToday} = totals;
@@ -1390,10 +1430,11 @@ function Dashboard({ go, products = [], rentals = [], orders = [], txns = [], ro
               <span className="font-bold">ยอดรายเดือน</span>
               <span className="text-xs ml-2" style={{ color: C.taupe }}>จากบัญชีรับจ่าย</span>
             </div>
-            <div className="flex items-center gap-3 text-xs">
-              <span style={{ color: C.green }}>รายรับ {baht(totalIn)}</span>
-              <span style={{ color: C.red }}>รายจ่าย {baht(totalOut)}</span>
-              <span className="font-semibold" style={{ color: totalIn - totalOut >= 0 ? C.charcoal : C.red }}>คงเหลือ {baht(totalIn - totalOut)}</span>
+            <div className="flex items-center gap-3 text-xs flex-wrap">
+              <span style={{ color: C.green }}>รายรับร้าน {baht(totalIn)}</span>
+              <span style={{ color: C.red }}>รายจ่ายร้าน {baht(totalOut)}</span>
+              <span className="font-semibold" style={{ color: DEP.fg }}>มัดจำคงเหลือ {baht(totalDepHeld)}</span>
+              <span className="font-semibold" style={{ color: totalIn - totalOut + totalDepHeld >= 0 ? C.charcoal : C.red }}>คงเหลือสุทธิ {baht(totalIn - totalOut + totalDepHeld)}</span>
               <button onClick={() => go("accounting")} className="px-2.5 py-1 rounded-lg font-medium" style={{ background: C.goldBg, color: "#8a6d1f" }}>ดูรายละเอียด</button>
             </div>
           </div>
@@ -2017,6 +2058,7 @@ function Rentals({ rentals, advanceRental, saveEntity, deleteEntity, loadAll, ca
   const views = [["board", "บอร์ด", LayoutGrid], ["calendar", "ปฏิทิน", CalIcon], ["list", "รายการ", List]];
   // ลูกค้าเห็นเฉพาะการเช่าของตัวเอง
   const visible = canEdit ? rentals : rentals.filter(r => me && (r.cust.includes(me.name) || me.name.includes(r.cust)));
+  const cards=groupRentalCards<any>(visible);
   const openAdd = () => setForm({ mode: "add", data: { id: genId("R-"), status: "จองแล้ว" } });
   const openEdit = (r) => setForm({ mode: "edit", data: r });
   const renderRentalCard = (r) => (
@@ -2029,17 +2071,21 @@ function Rentals({ rentals, advanceRental, saveEntity, deleteEntity, loadAll, ca
         </div>}
       </div>
       <div className="text-xs mt-1" style={{ color: C.taupe }}>{r.cust}</div>
+      {r.extraItems.map(extra => <div key={extra.id} className="text-xs mt-2 rounded-lg p-2" style={{ background: C.cream }}>
+        <span>{extra.item}</span>
+        {canEdit && <button type="button" onClick={() => openEdit(extra)} className="underline ml-2">แก้ไข</button>}
+      </div>)}
       {canEdit && <button onClick={() => setReceipt(r)} className="flex items-center gap-1 text-xs mt-2 underline"><Printer size={13} />ใบเสร็จ / สรุปค่าเช่า</button>}
       {r.paymentSlip && <a href={r.paymentSlip} target="_blank" rel="noreferrer" className="inline-block text-xs underline mt-2" style={{ color: C.gold }}>ดูใบบิล / สลิปลูกค้า</a>}
       <div className="flex items-center gap-1 text-xs mt-1.5" style={{ color: C.taupe }}><Clock size={11} />{r.start} → {r.end}</div>
       {canEdit && !["คืนแล้ว", "เกินกำหนด"].includes(r.status) && <button onClick={async () => {
-        await advanceRental(r.id);
+        for (const member of r.groupMembers) await advanceRental(member.id);
       }} className="mt-2 w-full text-xs py-1.5 rounded-lg font-medium" style={{ background: C.cream, color: C.charcoal }}>เลื่อนสถานะถัดไป →</button>}
     </Card>
   );
   return (
     <div>
-      <PageHead title={title} sub={`${visible.length} รายการเช่า`} action={canEdit ? <Btn icon={Plus} onClick={openAdd}>{addLabel}</Btn> : null} />
+      <PageHead title={title} sub={`${cards.length} รายการเช่า`} action={canEdit ? <Btn icon={Plus} onClick={openAdd}>{addLabel}</Btn> : null} />
       {canEdit&&<RentalLoyaltyManagement rentals={rentals} onChange={()=>void loadAll()}/>}
       <div className="flex gap-2 mb-4">
         {views.map(([id, label, Icon]) => (
@@ -2053,7 +2099,7 @@ function Rentals({ rentals, advanceRental, saveEntity, deleteEntity, loadAll, ca
         <div className="flex gap-3 overflow-x-auto pb-2">
           {statuses.map(st => {
             const [fg, bg] = statusColor(st);
-            const items = visible.filter(r => r.status === st);
+            const items = cards.filter(r => r.status === st);
             return (
               <div key={st} className="shrink-0 w-60">
                 <div className="flex items-center gap-2 mb-2 px-1">
@@ -2076,19 +2122,19 @@ function Rentals({ rentals, advanceRental, saveEntity, deleteEntity, loadAll, ca
         </div>
       )}
 
-      {statusDialog && <Modal title={`${statusDialog} · ${visible.filter(r => r.status === statusDialog).length} รายการ`} wide onClose={() => setStatusDialog(null)}>
-        <div className="space-y-3">{visible.filter(r => r.status === statusDialog).map(renderRentalCard)}</div>
-        {visible.every(r => r.status !== statusDialog) && <p className="text-sm text-center py-4" style={{ color: C.taupe }}>ไม่มีรายการในสถานะนี้</p>}
+      {statusDialog && <Modal title={`${statusDialog} · ${cards.filter(r => r.status === statusDialog).length} รายการ`} wide onClose={() => setStatusDialog(null)}>
+        <div className="space-y-3">{cards.filter(r => r.status === statusDialog).map(renderRentalCard)}</div>
+        {cards.every(r => r.status !== statusDialog) && <p className="text-sm text-center py-4" style={{ color: C.taupe }}>ไม่มีรายการในสถานะนี้</p>}
       </Modal>}
 
       {view === "calendar" && <RentalCalendar rentals={visible} onEdit={canEdit ? openEdit : undefined} />}
 
       {view === "list" && (
         <Card className="overflow-hidden">
-          {visible.map((r, i, arr) => (
+          {cards.map((r, i, arr) => (
             <div key={r.id} className="flex items-center gap-3 px-4 py-3.5" style={{ borderBottom: i < arr.length - 1 ? "1px solid " + C.line : "none" }}>
               <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style={{ background: C.cream }}><Shirt size={16} style={{ color: C.taupe }} /></div>
-              <div className="flex-1 min-w-0"><div className="text-sm font-medium truncate">{r.item}</div><div className="text-xs" style={{ color: C.taupe }}>{r.id} · {r.cust} · {r.start}→{r.end}</div></div>
+              <div className="flex-1 min-w-0"><div className="text-sm font-medium truncate">{r.item}</div>{r.extraItems.map(extra=><div key={extra.id} className="text-xs mt-1" style={{color:C.taupe}}>{extra.item}{canEdit&&<button type="button" className="underline ml-2" onClick={()=>openEdit(extra)}>แก้ไข</button>}</div>)}<div className="text-xs" style={{ color: C.taupe }}>{r.id} · {r.cust} · {r.start}→{r.end}</div></div>
               <Badge s={r.status} />
               {canEdit && <button onClick={() => setReceipt(r)} className="text-xs underline shrink-0" aria-label={`ใบเสร็จ ${r.id}`}><Printer size={16} /></button>}
               {r.paymentSlip&&<a href={r.paymentSlip} target="_blank" rel="noreferrer" className="text-xs underline shrink-0" style={{color:C.gold}}>ดูบิล / สลิป</a>}
@@ -2238,8 +2284,7 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
 
   const visible = txns.filter(byMonth);
   const sum = (arr, kind) => arr.filter((t) => t.type === kind).reduce((s, t) => s + t.amt, 0);
-  const inSum = sum(visible, "in");
-  const outSum = sum(visible, "out");
+  const visibleSummary = accountingSummary(visible); // สูตรเดียวกับ PDF
 
   // ===== เงินสำรองจ่าย (เงินส่วนบุคคล) =====
   // ดูทั้งหมด ไม่อิงเดือนที่เลือก — ยอดค้างคืนต้องเห็นตลอด จะได้ไม่ลืมโอน
@@ -2283,24 +2328,38 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
   // ===== กดดูรายละเอียดรายเดือน (จากตาราง/กราฟสรุป) =====
   const [detailMonth, setDetailMonth] = useState(null);
   const detailTxns = detailMonth ? txns.filter((t) => monthKey(t) === detailMonth) : [];
-  const detailIn = sum(detailTxns, "in");
-  const detailOut = sum(detailTxns, "out");
+  const detailSummary = accountingSummary(detailTxns);
 
   // ===== ส่งออก Excel — รายการชุดที่ส่งมา + สรุปรายเดือน =====
   const exportRows = (list, label) => {
-    const inS = sum(list, "in"), outS = sum(list, "out");
-    const rows = list.map((t) => ({
+    const s = accountingSummary(list); // สูตรเดียวกับหน้าเว็บและ PDF
+    const rows = list.map((t) => {
+      const dep = isDepositEntry(t);
+      return {
       "รหัส": t.id, "วันที่": t.date, "รายละเอียด": t.desc, "หมวด": t.cat,
-      "ประเภท": t.type === "in" ? "รายรับ" : "รายจ่าย",
-      "รายรับ": t.type === "in" ? t.amt : "", "รายจ่าย": t.type === "out" ? t.amt : "",
+      "ประเภท": dep ? (t.type === "in" ? "รับมัดจำ" : "คืนมัดจำ") : t.type === "in" ? "รายรับ" : "รายจ่าย",
+      "รายรับ": !dep && t.type === "in" ? t.amt : "", "รายจ่าย": !dep && t.type === "out" ? t.amt : "",
+      "มัดจำ": dep ? (t.type === "in" ? t.amt : -t.amt) : "",
       "ผู้เบิก": t.payer || "", "ผู้โอน": t.sender || "", "ชื่อบัญชี/ผู้รับเงิน": t.payee || "", "เลขบัญชี/พร้อมเพย์": t.account || "",
       "แหล่งเงิน": t.advance ? "เงินส่วนบุคคล (สำรองจ่าย)" : t.transferred ? "เงินส่วนกลางบริษัท" : t.cashAtShop ? "เงินสดที่ร้าน" : "",
       "สลิป-เงินส่วนบุคคล (ลิงก์)": parseUrls(t.slipsAdvance).join("\n"),
       "สลิป-เงินส่วนกลาง (ลิงก์)": parseUrls(t.slipsTransfer).join("\n"),
       "สลิปอื่นๆ (ลิงก์)": parseUrls(t.slips).join("\n"),
-    }));
-    rows.push({ "รหัส": "", "วันที่": "", "รายละเอียด": "รวม", "หมวด": "", "ประเภท": "", "รายรับ": inS, "รายจ่าย": outS, "ผู้เบิก": "", "ผู้โอน": "", "ชื่อบัญชี/ผู้รับเงิน": `คงเหลือ ${inS - outS}`, "เลขบัญชี/พร้อมเพย์": "", "แหล่งเงิน": "", "สลิป-เงินส่วนบุคคล (ลิงก์)": "", "สลิป-เงินส่วนกลาง (ลิงก์)": "", "สลิปอื่นๆ (ลิงก์)": "" });
-    const summary = monthRows.map((r) => ({ "เดือน": r.key, "รายรับ": r.in, "รายจ่าย": r.out, "คงเหลือ": r.in - r.out, "จำนวนรายการ": r.n }));
+      };
+    });
+    rows.push({ "รหัส": "", "วันที่": "", "รายละเอียด": "รวม", "หมวด": "", "ประเภท": "", "รายรับ": s.income, "รายจ่าย": s.expense, "มัดจำ": s.depositHeld, "ผู้เบิก": "", "ผู้โอน": "", "ชื่อบัญชี/ผู้รับเงิน": `คงเหลือสุทธิ ${s.net}`, "เลขบัญชี/พร้อมเพย์": "", "แหล่งเงิน": "", "สลิป-เงินส่วนบุคคล (ลิงก์)": "", "สลิป-เงินส่วนกลาง (ลิงก์)": "", "สลิปอื่นๆ (ลิงก์)": "" });
+    // สรุปยอดท้ายรายงาน — เหมือน PDF
+    const totalsSheet = [
+      { "รายการ": "รายรับของร้าน (ไม่รวมมัดจำ)", "จำนวนเงิน": s.income },
+      { "รายการ": "รับเงินมัดจำ / เงินประกัน", "จำนวนเงิน": s.depositReceived },
+      { "รายการ": "รวมเงินรับทั้งหมด (รายรับ + มัดจำ)", "จำนวนเงิน": s.totalReceived },
+      { "รายการ": "รายจ่ายของร้าน (ไม่รวมคืนมัดจำ)", "จำนวนเงิน": s.expense },
+      { "รายการ": "คืนเงินมัดจำ / เงินประกัน", "จำนวนเงิน": s.depositRefunded },
+      { "รายการ": "รวมเงินจ่ายทั้งหมด (รายจ่าย + คืนมัดจำ)", "จำนวนเงิน": s.totalPaid },
+      { "รายการ": "มัดจำคงเหลือที่ต้องคืนลูกค้า", "จำนวนเงิน": s.depositHeld },
+      { "รายการ": "คงเหลือสุทธิ (รับทั้งหมด − จ่ายทั้งหมด)", "จำนวนเงิน": s.net },
+    ];
+    const summary = monthRows.map((r) => ({ "เดือน": r.key, "รายรับร้าน (ไม่รวมมัดจำ)": r.in, "รายจ่ายร้าน (ไม่รวมคืนมัดจำ)": r.out, "รับมัดจำ": r.depIn, "คืนมัดจำ": r.depOut, "มัดจำคงเหลือ": r.depIn - r.depOut, "คงเหลือสุทธิ": r.in - r.out + r.depIn - r.depOut, "จำนวนรายการ": r.n }));
     // ชีตสำรองจ่าย — หน้าตาเดียวกับสรุปที่ร้านทำในกูเกิลชีต
     const advSheet = [
       ...byPerson.map((p) => ({ "พนักงาน": p.name, "สำรองจ่าย (เงินส่วนบุคคล)": p.adv, "โอนคืนแล้ว": p.paid, "คงเหลือต้องจ่ายคืน": p.adv - p.paid, "จำนวนรายการ": p.n })),
@@ -2309,6 +2368,7 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
     const repaySheet = repays.map((r) => ({ "รหัส": r.id, "วันที่": r.date, "โอนคืนให้": r.person, "จำนวนเงิน": r.amt, "หมายเหตุ": r.note || "", "สลิป (ลิงก์)": parseUrls(r.slips).join("\n") }));
     exportExcel([
       { name: `บัญชี ${label}`, rows },
+      { name: "สรุปยอด", rows: totalsSheet },
       { name: "สรุปรายเดือน", rows: summary },
       { name: "สรุปสำรองจ่าย", rows: advSheet },
       { name: "ประวัติโอนคืน", rows: repaySheet },
@@ -2384,10 +2444,8 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
         {pdfExportError && <p role="alert" className="mt-2 text-sm text-red-700">{pdfExportError}</p>}
       </Card>
 
-      <div className="grid grid-cols-3 gap-3 mb-3">
-        <Card className="p-4"><div className="flex items-center gap-2 text-xs" style={{ color: C.taupe }}><ArrowUpRight size={14} style={{ color: C.green }} />รายรับ</div><div className="text-[15px] sm:text-lg md:text-xl font-bold mt-1 break-words" style={{ color: C.green }}>{baht(inSum)}</div></Card>
-        <Card className="p-4"><div className="flex items-center gap-2 text-xs" style={{ color: C.taupe }}><ArrowDownRight size={14} style={{ color: C.red }} />รายจ่าย</div><div className="text-[15px] sm:text-lg md:text-xl font-bold mt-1 break-words" style={{ color: C.red }}>{baht(outSum)}</div></Card>
-        <Card className="p-4"><div className="flex items-center gap-2 text-xs" style={{ color: C.taupe }}><TrendingUp size={14} style={{ color: C.gold }} />คงเหลือ</div><div className="text-[15px] sm:text-lg md:text-xl font-bold mt-1 break-words" style={{ color: C.gold }}>{baht(inSum - outSum)}</div></Card>
+      <div className="mb-3">
+        <AccountSummaryCards s={visibleSummary} />
       </div>
 
       </>}
@@ -2513,9 +2571,10 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
                   <thead>
                     <tr style={{ color: C.taupe }}>
                       <th className="text-left font-medium py-1.5">เดือน</th>
-                      <th className="text-right font-medium py-1.5">รายรับ</th>
-                      <th className="text-right font-medium py-1.5">รายจ่าย</th>
-                      <th className="text-right font-medium py-1.5">คงเหลือ</th>
+                      <th className="text-right font-medium py-1.5">รายรับร้าน</th>
+                      <th className="text-right font-medium py-1.5">รายจ่ายร้าน</th>
+                      <th className="text-right font-medium py-1.5" style={{ color: DEP.fg }}>มัดจำคงเหลือ</th>
+                      <th className="text-right font-medium py-1.5">คงเหลือสุทธิ</th>
                       <th className="text-right font-medium py-1.5 hidden md:table-cell">รายการ</th>
                     </tr>
                   </thead>
@@ -2529,7 +2588,8 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
                         </td>
                         <td className="py-2 text-right whitespace-nowrap" style={{ color: r.in ? C.green : C.taupe }}>{baht(r.in)}</td>
                         <td className="py-2 text-right whitespace-nowrap" style={{ color: r.out ? C.red : C.taupe }}>{baht(r.out)}</td>
-                        <td className="py-2 text-right font-semibold whitespace-nowrap" style={{ color: r.in - r.out >= 0 ? C.charcoal : C.red }}>{baht(r.in - r.out)}</td>
+                        <td className="py-2 text-right whitespace-nowrap" style={{ color: r.depIn - r.depOut ? DEP.fg : C.taupe, background: DEP.bg }} title={`รับมัดจำ ${baht(r.depIn)} · คืนมัดจำ ${baht(r.depOut)}`}>{baht(r.depIn - r.depOut)}</td>
+                        <td className="py-2 text-right font-semibold whitespace-nowrap" style={{ color: r.in - r.out + r.depIn - r.depOut >= 0 ? C.charcoal : C.red }}>{baht(r.in - r.out + r.depIn - r.depOut)}</td>
                         <td className="py-2 text-right hidden md:table-cell" style={{ color: C.taupe }}>{r.n}</td>
                       </tr>
                     ))}
@@ -2539,7 +2599,8 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
                       </td>
                       <td className="py-2 text-right font-bold whitespace-nowrap" style={{ color: C.green }}>{baht(monthRows.reduce((s, r) => s + r.in, 0))}</td>
                       <td className="py-2 text-right font-bold whitespace-nowrap" style={{ color: C.red }}>{baht(monthRows.reduce((s, r) => s + r.out, 0))}</td>
-                      <td className="py-2 text-right font-bold whitespace-nowrap">{baht(monthRows.reduce((s, r) => s + r.in - r.out, 0))}</td>
+                      <td className="py-2 text-right font-bold whitespace-nowrap" style={{ color: DEP.fg, background: DEP.bg }}>{baht(monthRows.reduce((s, r) => s + r.depIn - r.depOut, 0))}</td>
+                      <td className="py-2 text-right font-bold whitespace-nowrap">{baht(monthRows.reduce((s, r) => s + r.in - r.out + r.depIn - r.depOut, 0))}</td>
                       <td className="py-2 text-right font-bold hidden md:table-cell" style={{ color: C.taupe }}>{monthRows.reduce((s, r) => s + r.n, 0)}</td>
                     </tr>
                   </tbody>
@@ -2559,8 +2620,9 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
         </div>
         {visible.length === 0 && <div className="text-sm text-center py-10" style={{ color: C.taupe }}>ไม่พบรายการตามตัวกรองที่เลือก</div>}
         {visible.map((t, i, arr) => {
+          const isDeposit = isDepositEntry(t);
           // ยอดเงิน + ปุ่มต่างๆ ใช้ซ้ำ 2 ที่ (จอใหญ่อยู่ขวาของแถว · มือถือลงมาอยู่บรรทัดล่าง)
-          const amount = <span style={{ color: t.type === "in" ? C.green : C.red }}>{t.type === "in" ? "+" : "-"}{baht(t.amt)}</span>;
+          const amount = <span style={{ color: isDeposit ? DEP.fg : t.type === "in" ? C.green : C.red }}>{t.type === "in" ? "+" : "-"}{baht(t.amt)}</span>;
           // สลับ "แหล่งเงิน" ได้จากด้านนอกเลย ไม่ต้องเปิดฟอร์ม — เลือกได้อย่างเดียว ติ๊กอันหนึ่งอีกอันหลุดเอง
           const setSource = (src) => saveEntity("transactions", { advance: src === "person", transferred: src === "company", cashAtShop: src === "cash" }, t.id);
           const srcBtn = (src, label, on, color, bg) => (
@@ -2581,8 +2643,8 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
           <div key={t.id} className="px-3 md:px-4 py-3" style={{
             borderBottom: i < arr.length - 1 ? "1px solid " + C.line : "none",
             // แถบสีซ้ายบอกแหล่งเงิน — แดง = เงินส่วนบุคคล (ค้างคืน), เขียว = เงินส่วนกลางบริษัท
-            borderLeft: t.advance ? "4px solid " + C.red : t.transferred ? "4px solid " + C.green : "4px solid transparent",
-            background: t.advance ? "#FDF6F6" : "transparent",
+            borderLeft: isDeposit ? "4px solid #6a3fa0" : t.advance ? "4px solid " + C.red : t.transferred ? "4px solid " + C.green : "4px solid transparent",
+            background: isDeposit ? "#F4EDFC" : t.advance ? "#FDF6F6" : "transparent",
           }}>
             <div className="flex items-start md:items-center gap-2.5 md:gap-3">
               <div className="w-8 h-8 md:w-9 md:h-9 rounded-lg flex items-center justify-center shrink-0" style={{ background: t.type === "in" ? C.greenBg : C.redBg }}>
@@ -2592,6 +2654,7 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
                 <div className="text-sm font-medium flex items-center gap-1.5 flex-wrap">
                   {t.desc}
                   {t.auto && <span className="text-[9px] px-1.5 py-0.5 rounded" style={{ background: C.goldBg, color: "#8a6d1f" }}>AUTO</span>}
+                  {isDeposit && <span className="text-[10px] px-2 py-0.5 rounded-full font-bold" style={{ background: "#6a3fa0", color: "#fff" }}>มัดจำ</span>}
                   {/* แท็กบอก "แหล่งเงิน" — อยู่ข้างชื่อรายการเลย เห็นชัดที่สุด */}
                   {t.advance && (
                     <span className="text-[11px] px-2.5 py-1 rounded-full font-bold inline-flex items-center gap-1 whitespace-nowrap text-white" style={{ background: C.red }}>
@@ -2664,15 +2727,13 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
       {/* หน้าต่างรายการของเดือนที่กดจากสรุป */}
       {detailMonth && (
         <Modal onClose={() => setDetailMonth(null)} title={`รายการเดือน ${detailMonth}`} wide>
-          <div className="grid grid-cols-3 gap-2 mb-3 text-center">
-            <div className="p-2.5 rounded-xl" style={{ background: C.greenBg }}><div className="text-[11px]" style={{ color: C.taupe }}>รายรับ</div><div className="font-bold text-sm" style={{ color: C.green }}>{baht(detailIn)}</div></div>
-            <div className="p-2.5 rounded-xl" style={{ background: C.redBg }}><div className="text-[11px]" style={{ color: C.taupe }}>รายจ่าย</div><div className="font-bold text-sm" style={{ color: C.red }}>{baht(detailOut)}</div></div>
-            <div className="p-2.5 rounded-xl" style={{ background: C.goldBg }}><div className="text-[11px]" style={{ color: C.taupe }}>คงเหลือ</div><div className="font-bold text-sm" style={{ color: detailIn - detailOut >= 0 ? C.charcoal : C.red }}>{baht(detailIn - detailOut)}</div></div>
+          <div className="mb-3">
+            <AccountSummaryCards s={detailSummary} compact />
           </div>
           <div className="rounded-xl border overflow-hidden mb-3" style={{ borderColor: C.line }}>
             {detailTxns.length === 0 && <div className="text-sm text-center py-6" style={{ color: C.taupe }}>ไม่มีรายการ</div>}
             {detailTxns.map((t, i, arr) => (
-              <div key={t.id} className="flex items-center gap-2.5 px-3 py-2.5" style={{ borderBottom: i < arr.length - 1 ? "1px solid " + C.line : "none" }}>
+              <div key={t.id} className="flex items-center gap-2.5 px-3 py-2.5" style={{ borderBottom: i < arr.length - 1 ? "1px solid " + C.line : "none", ...(isDepositEntry(t) ? { background: DEP.bg, borderLeft: "4px solid " + DEP.fg } : {}) }}>
                 <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0" style={{ background: t.type === "in" ? C.greenBg : C.redBg }}>
                   {t.type === "in" ? <ArrowUpRight size={14} style={{ color: C.green }} /> : <ArrowDownRight size={14} style={{ color: C.red }} />}
                 </div>
@@ -2680,7 +2741,7 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
                   <div className="text-sm font-medium truncate">{t.desc}</div>
                   <div className="text-[11px] truncate" style={{ color: C.taupe }}>{t.date} · {t.cat}{t.payer ? ` · เบิกโดย ${t.payer}` : ""}{t.payee ? ` → ${t.payee}` : ""}</div>
                 </div>
-                <div className="font-bold text-sm shrink-0" style={{ color: t.type === "in" ? C.green : C.red }}>{t.type === "in" ? "+" : "-"}{baht(t.amt)}</div>
+                <div className="font-bold text-sm shrink-0" style={{ color: isDepositEntry(t) ? DEP.fg : t.type === "in" ? C.green : C.red }}>{t.type === "in" ? "+" : "-"}{baht(t.amt)}</div>
                 <IconBtn icon={Pencil} onClick={() => { setDetailMonth(null); openEdit(t); }} />
               </div>
             ))}
@@ -2708,9 +2769,13 @@ function Reports({ products = [], orders = [], rentals = [], txns = [] }) {
   const sellRevenue = orders.filter(o => o.type === "ขาย").reduce((s, o) => s + (o.total || 0), 0);
   const salesData = [{ name: "เช่า", ยอดขาย: rentRevenue }, { name: "ขาย", ยอดขาย: sellRevenue }];
   const catReal = Object.entries(products.reduce((m, p) => { m[p.cat] = (m[p.cat] || 0) + 1; return m; }, {})).map(([name, value]) => ({ name, value }));
-  const inSum = txns.filter(t => t.type === "in").reduce((s, t) => s + (t.amt || 0), 0);
-  const outSum = txns.filter(t => t.type === "out").reduce((s, t) => s + (t.amt || 0), 0);
-  const finReal = [{ name: "รายรับ", ยอด: inSum }, { name: "รายจ่าย", ยอด: outSum }, { name: "คงเหลือ", ยอด: inSum - outSum }];
+  const finSummary = accountingSummary(txns); // สูตรเดียวกับหน้าบัญชีและ PDF
+  const finReal = [
+    { name: "รายรับร้าน", ยอด: finSummary.income },
+    { name: "รายจ่ายร้าน", ยอด: finSummary.expense },
+    { name: "มัดจำคงเหลือ", ยอด: finSummary.depositHeld },
+    { name: "คงเหลือสุทธิ", ยอด: finSummary.net },
+  ];
 
   const exportAll = () => exportExcel([
     { name: "สินค้า", rows: products.map(p => ({ รหัส: p.id, ชื่อ: p.name, หมวด: p.cat, ประเภท: p.type, "ค่าเช่า": p.rent, "ราคาขาย": p.sell, "สต็อกเช่า": p.stockRent, "สต็อกขาย": p.stockSell, สถานะ: p.status })) },
@@ -2770,10 +2835,11 @@ function Reports({ products = [], orders = [], rentals = [], txns = [] }) {
               <YAxis tick={{ fontSize: 11, fill: C.taupe }} axisLine={false} tickLine={false} width={55} />
               <Tooltip />
               <Bar dataKey="ยอด" radius={[4, 4, 0, 0]}>
-                {finReal.map((e, i) => <Cell key={i} fill={[C.green, C.red, C.gold][i]} />)}
+                {finReal.map((e, i) => <Cell key={i} fill={[C.green, C.red, DEP.fg, C.gold][i]} />)}
               </Bar>
             </BarChart>
           </ResponsiveContainer>
+          <div className="mt-4"><AccountSummaryCards s={finSummary} /></div>
         </Card>
       )}
     </div>
