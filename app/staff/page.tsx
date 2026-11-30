@@ -27,7 +27,7 @@ import ProductSelect from '../product-select';
 import {memberName,memberPhone} from '@/lib/member-identity';
 import { productMeasurements, rentalPrice, validateRentPrices } from '@/lib/product-details';
 import { dashboardTotals, rentalPeriodTotals } from '@/lib/dashboard-totals';
-import { accountingSummary, isDepositEntry } from '@/lib/accounting-summary';
+import { accountingSummary, depositSummaryText, expenseBreakdown, isDepositEntry } from '@/lib/accounting-summary';
 import {groupRentalCards} from '@/lib/rental-groups';
 import { thaiToday } from '@/lib/booking-availability';
 import { productSearch } from '@/lib/product-search';
@@ -1252,42 +1252,55 @@ const monthlyRows = (txns) =>
 
 // สรุปยอดบัญชี — หน้าตา/สูตรเดียวกับ "สรุปยอดท้ายรายงาน" ใน PDF (ใช้ accountingSummary ตัวเดียวกัน)
 const DEP = { fg: "#6a3fa0", bg: "#F4EDFC" };
-// ตาราง 3x3 อ่านง่าย: แถว = ของร้าน / มัดจำ / รวม · คอลัมน์ = รับเข้า / จ่ายออก / คงเหลือ
-function AccountSummaryCards({ s, compact = false }) {
-  const rows = [
-    { title: "ของร้าน", note: "ไม่รวมมัดจำ", v: [s.income, s.expense, s.shopNet], fg: C.green, bg: "#fff", colors: [C.green, C.red, C.green] },
-    { title: "เงินมัดจำลูกค้า", note: "คงเหลือ = ยังต้องคืนลูกค้า", v: [s.depositReceived, s.depositRefunded, s.depositHeld], fg: DEP.fg, bg: DEP.bg },
-    { title: "รวมทั้งหมด", note: "ร้าน + มัดจำ", v: [s.totalReceived, s.totalPaid, s.net], fg: C.charcoal, bg: C.goldBg, bold: true },
-  ];
-  const num = compact ? "text-xs md:text-sm" : "text-[13px] md:text-base";
+// สรุปแบบอ่านง่าย (เหมือน PDF): ร้านได้เงินจริง ตัวใหญ่ → เงินมัดจำแยกไว้ → เงินเข้า-ออกรวมเป็นบรรทัดเล็ก
+function AccountSummaryCards({ s, compact = false, entries = null }) {
+  const dep = depositSummaryText(s);
   return (
-    <div>
-      <div className="rounded-xl border overflow-hidden" style={{ borderColor: C.line }}>
-        <table className="w-full">
-          <thead>
-            <tr className="text-[11px] md:text-xs" style={{ background: C.goldBg, color: C.charcoal }}>
-              <th className="text-left font-bold px-2 md:px-3 py-2"></th>
-              <th className="text-right font-bold px-2 md:px-3 py-2">รับเข้า</th>
-              <th className="text-right font-bold px-2 md:px-3 py-2">จ่ายออก</th>
-              <th className="text-right font-bold px-2 md:px-3 py-2">คงเหลือ</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(r => (
-              <tr key={r.title} style={{ background: r.bg, borderTop: "1px solid " + C.line, borderLeft: r.fg === DEP.fg ? "4px solid " + DEP.fg : undefined }}>
-                <td className="px-2 md:px-3 py-2">
-                  <div className="text-xs md:text-sm font-bold" style={{ color: r.fg }}>{r.title}</div>
-                  <div className="text-[10px] md:text-[11px]" style={{ color: C.taupe }}>{r.note}</div>
-                </td>
-                {r.v.map((val, i) => (
-                  <td key={i} className={`${num} text-right px-2 md:px-3 py-2 whitespace-nowrap ${r.bold || i === 2 ? "font-bold" : ""}`} style={{ color: r.colors ? r.colors[i] : r.fg }}>{baht(val)}</td>
+    <div className="space-y-2.5">
+      {/* งบสั้นๆ: รายรับ − ค่าใช้จ่ายแต่ละหมวด = ร้านได้เงินจริง (เหมือน PDF) */}
+      <div className="rounded-xl border-2 p-3 md:p-4" style={{ borderColor: C.green, background: C.greenBg }}>
+        <div className="flex items-baseline gap-2 mb-2">
+          <span className="text-sm md:text-base font-bold" style={{ color: C.green }}>ร้านได้เงินจริง (กำไรของร้าน)</span>
+          <span className="text-[11px]" style={{ color: C.taupe }}>ไม่นับเงินมัดจำ</span>
+        </div>
+        <div className="flex justify-between text-xs md:text-sm font-semibold py-0.5"><span>รายรับของร้าน</span><span style={{ color: C.green }}>{baht(s.income)}</span></div>
+        <div className="flex justify-between text-xs md:text-sm font-semibold py-0.5"><span>หัก ค่าใช้จ่ายของร้าน</span><span style={{ color: C.red }}>− {baht(s.expense)}</span></div>
+        <div className="pl-3 md:pl-5">
+          {entries && expenseBreakdown(entries).map(g => (
+            <details key={g.cat}>
+              <summary className="cursor-pointer list-none flex items-center gap-1.5 text-[11px] md:text-xs py-0.5" title="กดเพื่อดูรายการ">
+                <ChevronRight size={12} style={{ color: C.taupe }} className="shrink-0" />
+                <span className="min-w-0 flex-1 break-words">{g.cat} <span style={{ color: C.taupe }}>· {g.items.length} รายการ · {g.percent}%</span></span>
+                <span className="whitespace-nowrap" style={{ color: C.red }}>{baht(g.total)}</span>
+              </summary>
+              <div className="pl-5 pb-1">
+                {g.items.map((it, i) => (
+                  <div key={i} className="flex gap-2 text-[10px] md:text-[11px] py-0.5" style={{ color: C.taupe }}>
+                    <span className="whitespace-nowrap">{it.date}</span>
+                    <span className="flex-1 min-w-0 break-words">{it.desc}</span>
+                    <span className="whitespace-nowrap">{baht(it.amt)}</span>
+                  </div>
                 ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+              </div>
+            </details>
+          ))}
+        </div>
+        <div className="flex flex-wrap justify-between items-baseline gap-2 mt-2 pt-2" style={{ borderTop: "1px solid " + C.green }}>
+          <span className="text-sm md:text-base font-bold" style={{ color: C.green }}>= ร้านได้เงินจริง</span>
+          <span className={(compact ? "text-xl" : "text-2xl md:text-3xl") + " font-bold whitespace-nowrap"} style={{ color: s.shopNet >= 0 ? C.green : C.red }}>{baht(s.shopNet)}</span>
+        </div>
       </div>
-      <p className="text-[11px] mt-2" style={{ color: C.taupe }}>เงินมัดจำเป็นเงินของลูกค้าที่ฝากไว้ ต้องคืนเมื่อคืนชุด จึงแยกออกจากรายรับของร้าน — ยอดตรงกับไฟล์ PDF</p>
+      <div className="rounded-xl p-3 flex flex-wrap items-center justify-between gap-2" style={{ background: DEP.bg, borderLeft: "4px solid " + DEP.fg }}>
+        <div className="min-w-0">
+          <div className="text-xs md:text-sm font-bold" style={{ color: DEP.fg }}>เงินมัดจำลูกค้า (ไม่ใช่เงินของร้าน)</div>
+          <div className="text-[11px] md:text-xs mt-0.5" style={{ color: C.charcoal }}>รับมัดจำ {baht(s.depositReceived)} · คืนมัดจำ {baht(s.depositRefunded)}</div>
+        </div>
+        <div className="text-right">
+          <div className="text-xs md:text-sm font-bold" style={{ color: DEP.fg }}>{dep.title}</div>
+          <div className="text-[10px] md:text-[11px]" style={{ color: C.taupe }}>{dep.note}</div>
+        </div>
+      </div>
+      <p className="text-[11px]" style={{ color: C.taupe }}>เงินเข้า-ออกจริงทั้งหมด (รวมมัดจำ): รับ {baht(s.totalReceived)} − จ่าย {baht(s.totalPaid)} = {baht(s.net)} — ยอดตรงกับไฟล์ PDF</p>
     </div>
   );
 }
@@ -2392,9 +2405,13 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
     rows.push({ "รหัส": "", "วันที่": "", "รายละเอียด": "รวม", "หมวด": "", "ประเภท": "", "รายรับ": s.income, "รายจ่าย": s.expense, "มัดจำ": s.depositHeld, "ผู้เบิก": "", "ผู้โอน": "", "ชื่อบัญชี/ผู้รับเงิน": `คงเหลือสุทธิ ${s.net}`, "เลขบัญชี/พร้อมเพย์": "", "แหล่งเงิน": "", "สลิป-เงินส่วนบุคคล (ลิงก์)": "", "สลิป-เงินส่วนกลาง (ลิงก์)": "", "สลิปอื่นๆ (ลิงก์)": "" });
     // สรุปยอดท้ายรายงาน — เหมือน PDF
     const totalsSheet = [
-      { "": "ของร้าน (ไม่รวมมัดจำ)", "รับเข้า": s.income, "จ่ายออก": s.expense, "คงเหลือ": s.shopNet },
-      { "": "เงินมัดจำลูกค้า (คงเหลือ = ยังต้องคืนลูกค้า)", "รับเข้า": s.depositReceived, "จ่ายออก": s.depositRefunded, "คงเหลือ": s.depositHeld },
-      { "": "รวมทั้งหมด (ร้าน + มัดจำ)", "รับเข้า": s.totalReceived, "จ่ายออก": s.totalPaid, "คงเหลือ": s.net },
+      { "รายการ": "ร้านได้เงินจริง (กำไรของร้าน) = รายรับ − รายจ่าย ไม่นับมัดจำ", "บาท": s.shopNet },
+      { "รายการ": "   รายรับของร้าน", "บาท": s.income },
+      { "รายการ": "   รายจ่ายของร้าน", "บาท": s.expense },
+      { "รายการ": "เงินมัดจำลูกค้า (ไม่ใช่เงินของร้าน) — รับมัดจำ", "บาท": s.depositReceived },
+      { "รายการ": "   คืนมัดจำ", "บาท": s.depositRefunded },
+      { "รายการ": `   ${depositSummaryText(s).title.replace(/ [\d,.]+ บาท$/, "")} (${depositSummaryText(s).note})`, "บาท": Math.abs(s.depositHeld) },
+      { "รายการ": "เงินเข้า-ออกจริงทั้งหมด (รวมมัดจำ)", "บาท": s.net },
     ];
     const summary = monthRows.map((r) => ({ "เดือน": r.key, "รายรับร้าน (ไม่รวมมัดจำ)": r.in, "รายจ่ายร้าน (ไม่รวมคืนมัดจำ)": r.out, "รับมัดจำ": r.depIn, "คืนมัดจำ": r.depOut, "มัดจำคงเหลือ": r.depIn - r.depOut, "คงเหลือสุทธิ": r.in - r.out + r.depIn - r.depOut, "จำนวนรายการ": r.n }));
     // ชีตสำรองจ่าย — หน้าตาเดียวกับสรุปที่ร้านทำในกูเกิลชีต
@@ -2406,6 +2423,13 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
     exportExcel([
       { name: `บัญชี ${label}`, rows },
       { name: "สรุปยอด", rows: totalsSheet },
+      { name: "รายละเอียดค่าใช้จ่าย", rows: [
+        ...expenseBreakdown(list).flatMap((g) => [
+          { "หมวด": g.cat, "วันที่": "", "รายละเอียด": `รวมหมวด (${g.items.length} รายการ · ${g.percent}%)`, "บาท": g.total },
+          ...g.items.map((it) => ({ "หมวด": "", "วันที่": it.date, "รายละเอียด": it.desc, "บาท": it.amt })),
+        ]),
+        { "หมวด": "รวมค่าใช้จ่ายของร้าน", "วันที่": "", "รายละเอียด": "ไม่นับคืนมัดจำ", "บาท": s.expense },
+      ] },
       { name: "สรุปรายเดือน", rows: summary },
       { name: "สรุปสำรองจ่าย", rows: advSheet },
       { name: "ประวัติโอนคืน", rows: repaySheet },
@@ -2482,7 +2506,7 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
       </Card>
 
       <div className="mb-3">
-        <AccountSummaryCards s={visibleSummary} />
+        <AccountSummaryCards s={visibleSummary} entries={visible} />
       </div>
 
       </>}
@@ -2765,7 +2789,7 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
       {detailMonth && (
         <Modal onClose={() => setDetailMonth(null)} title={`รายการเดือน ${detailMonth}`} wide>
           <div className="mb-3">
-            <AccountSummaryCards s={detailSummary} compact />
+            <AccountSummaryCards s={detailSummary} compact entries={detailTxns} />
           </div>
           <div className="rounded-xl border overflow-hidden mb-3" style={{ borderColor: C.line }}>
             {detailTxns.length === 0 && <div className="text-sm text-center py-6" style={{ color: C.taupe }}>ไม่มีรายการ</div>}
@@ -2876,7 +2900,7 @@ function Reports({ products = [], orders = [], rentals = [], txns = [] }) {
               </Bar>
             </BarChart>
           </ResponsiveContainer>
-          <div className="mt-4"><AccountSummaryCards s={finSummary} /></div>
+          <div className="mt-4"><AccountSummaryCards s={finSummary} entries={txns} /></div>
         </Card>
       )}
     </div>
