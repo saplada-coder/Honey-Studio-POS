@@ -2228,6 +2228,8 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
   const [form, setForm] = useState(null);
   const [del, setDel] = useState(null);
   const [month, setMonth] = useState(""); // "" = ทุกเดือน
+  const [pdfExporting, setPdfExporting] = useState(false);
+  const [pdfExportError, setPdfExportError] = useState('');
   const [repayForm, setRepayForm] = useState(null); // ฟอร์มบันทึกการโอนคืนเงินสำรองจ่าย
   const [delRepay, setDelRepay] = useState(null);
 
@@ -2313,6 +2315,36 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
     ], `บัญชี-${label.replace(/\s+/g, "")}.xlsx`);
   };
   const exportMonth = () => exportRows(visible, month || "ทั้งหมด");
+  const exportPdf = async () => {
+    setPdfExporting(true);
+    setPdfExportError('');
+    try {
+      const response = await fetch('/api/transactions/export-pdf', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          label: month || 'ทั้งหมด',
+          entries: visible.map(({ date, desc, cat, type, amt }) => ({ date, desc, cat, type, amt })),
+        }),
+      });
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error || 'ส่งออก PDF ไม่สำเร็จ');
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `บัญชี-${(month || 'ทั้งหมด').replace(/[\\/:*?"<>|\s]+/g, '')}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (error) {
+      setPdfExportError(error instanceof Error ? error.message : 'ส่งออก PDF ไม่สำเร็จ');
+    } finally {
+      setPdfExporting(false);
+    }
+  };
 
   return (
     <div>
@@ -2347,7 +2379,9 @@ function Accounting({ txns = [], repays = [], saveEntity, deleteEntity }) {
           {month && <button onClick={() => setMonth("")} className="px-2.5 py-2 rounded-xl text-xs font-medium" style={{ background: C.cream, color: C.charcoal }}>ดูทุกเดือน</button>}
           <span className="text-xs ml-auto" style={{ color: C.taupe }}>{visible.length} รายการ</span>
           <Btn icon={Download} variant="outline" size="sm" onClick={exportMonth}>Export Excel{month ? ` (${month})` : " (ทั้งหมด)"}</Btn>
+          <Btn icon={Download} variant="outline" size="sm" disabled={pdfExporting} onClick={exportPdf}>{pdfExporting ? 'กำลังสร้าง PDF…' : `Export PDF${month ? ` (${month})` : " (ทั้งหมด)"}`}</Btn>
         </div>
+        {pdfExportError && <p role="alert" className="mt-2 text-sm text-red-700">{pdfExportError}</p>}
       </Card>
 
       <div className="grid grid-cols-3 gap-3 mb-3">
