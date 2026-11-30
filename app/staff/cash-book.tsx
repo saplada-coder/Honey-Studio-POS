@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 
-type Entry = { id: string; date: string; desc: string; type: string; amt: number };
+type Entry = { id: string; date: string; desc: string; type: string; amt: number; sourceTransactionId?: string | null };
 const money = (amount: number) => amount.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' }).format(new Date());
 
@@ -33,7 +33,7 @@ export default function CashBook() {
   }
   return <section className="rounded-2xl border border-amber-200 bg-white p-4 mb-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h2 className="font-bold text-lg">สมุดเงินสดที่ร้าน</h2><p className="text-sm text-stone-500">บันทึกเงินสดแยกจากบัญชีรายรับรายจ่าย · ยอดสะสมทุกเดือน</p></div>
+      <div><h2 className="font-bold text-lg">สมุดเงินสดที่ร้าน</h2><p className="text-sm text-stone-500">รายการที่ระบุแหล่งเงิน “เงินสดที่ร้าน” ในบัญชีจะรวมให้อัตโนมัติ · ยอดสะสม</p></div>
       <button disabled={!ready || saving} className="rounded-xl bg-amber-100 px-4 py-2 font-medium disabled:opacity-50" onClick={() => setForm({ date: today(), desc: '', type: 'in', amt: '' })}>บันทึกเงินสด</button>
     </div>
     {error && <p role="alert" className="text-red-700 my-3">{error} <button className="underline" onClick={() => { setError(''); load().catch(e => setError(e.message)); }}>ลองโหลดใหม่</button></p>}
@@ -57,6 +57,6 @@ export default function CashBook() {
       <div className="flex gap-3"><button disabled={saving} className="rounded-lg bg-amber-100 px-4 py-2">{saving ? 'กำลังบันทึก…' : 'บันทึก'}</button><button type="button" disabled={saving} onClick={() => setForm(null)}>ยกเลิก</button></div>
     </form>}
     {ready && entries.length === 0 && <p className="text-sm py-3 text-stone-500">ยังไม่มีบันทึกเงินสด</p>}
-    {entries.length > 0 && <details><summary className="cursor-pointer text-sm font-medium">ประวัติเงินสด ({entries.length} รายการ)</summary><div className="overflow-x-auto mt-2"><table className="w-full text-sm"><thead><tr className="text-left"><th className="py-2">วันที่</th><th>รายละเอียด</th><th className="text-right">เงินเข้า</th><th className="text-right">เงินออก</th><th><span className="sr-only">จัดการ</span></th></tr></thead><tbody>{entries.map(entry => <tr key={entry.id} className="border-t"><td className="py-3 whitespace-nowrap">{entry.date}</td><td className="px-2">{entry.desc}</td><td className="text-right text-green-700">{entry.type === 'in' ? money(entry.amt) : '—'}</td><td className="text-right text-red-700">{entry.type === 'out' ? money(entry.amt) : '—'}</td><td className="pl-3"><button disabled={saving} onClick={() => remove(entry)} className="text-stone-500">ลบ</button></td></tr>)}</tbody></table></div></details>}
+    {entries.length > 0 && <details><summary className="cursor-pointer text-sm font-medium">ประวัติเงินสด ({entries.length} รายการ)</summary><div className="overflow-x-auto mt-2"><table className="w-full text-sm"><thead><tr className="text-left"><th className="py-2">วันที่</th><th>รายละเอียด</th><th className="text-right">เงินเข้า</th><th className="text-right">เงินออก</th><th><span className="sr-only">จัดการ</span></th></tr></thead><tbody>{entries.map(entry => <tr key={entry.id} className="border-t"><td className="py-3 whitespace-nowrap">{entry.date}</td><td className="px-2">{entry.desc}{entry.sourceTransactionId && <span className="ml-2 text-xs text-stone-500">จากบัญชี</span>}</td><td className="text-right text-green-700">{entry.type === 'in' ? money(entry.amt) : '—'}</td><td className="text-right text-red-700">{entry.type === 'out' ? money(entry.amt) : '—'}</td><td className="pl-3">{!entry.sourceTransactionId && <button disabled={saving} onClick={() => remove(entry)} className="text-stone-500">ลบ</button>}</td></tr>)}</tbody></table></div></details>}
   </section>;
 }

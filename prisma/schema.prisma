@@ -133,12 +133,13 @@ model LaundryRepair {
 
 // ===== บัญชีรับจ่าย =====
 model CashEntry {
-  id        String @id @default(cuid())
-  date      String
-  desc      String
-  type      String
-  amt       Float
-  createdAt DateTime @default(now())
+  id                   String   @id @default(cuid())
+  date                 String
+  desc                 String
+  type                 String
+  amt                  Float
+  sourceTransactionId  String?  @unique
+  createdAt            DateTime @default(now())
 }
 
 model Transaction {

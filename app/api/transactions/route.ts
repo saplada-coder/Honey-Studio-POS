@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import {rentalIncome,rentalIncomePrefix} from '@/lib/rental-accounting';
+import { syncCashEntryForTransaction } from '@/lib/cash-book-sync';
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +17,10 @@ export async function GET() {
 export async function POST(req: Request) {
   const body = await req.json();
   if(String(body.id||'').startsWith(rentalIncomePrefix))return NextResponse.json({error:'รายการนี้เชื่อมจากการเช่า กรุณาแก้ไขที่รายการเช่า'},{status:409});
-  const created = await prisma.transaction.create({ data: body });
+  const created = await prisma.$transaction(async tx => {
+    const transaction = await tx.transaction.create({ data: body });
+    await syncCashEntryForTransaction(tx, transaction);
+    return transaction;
+  });
   return NextResponse.json(created, { status: 201 });
 }
