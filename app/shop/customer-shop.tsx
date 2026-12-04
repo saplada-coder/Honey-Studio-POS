@@ -16,7 +16,7 @@ import type {ShopInfo} from '@/lib/shop';
 type Product={id:string;name:string;cat:string;color:string;size:string;image:string;imageBack:string;rent:number;rentPrices:string;specs:[string,string][];status:string;available:boolean;prices:{days:number;price:number}[]};
 type Booking={online:boolean;rewardUsed:boolean;id:string;code:string;item:string;cust:string;phone:string;start:string;end:string;fee:number;deposit:number;status:string;paymentStatus:string;paymentSlip:string;stockApplied:boolean;stockReturned:boolean};
 type Review={id:string;name:string;text:string;image:string};
-const menus=[['login','เข้าสู่ระบบลูกค้า'],['bookings','ข้อมูลการจอง'],['loyalty','สะสมแต้ม'],['gallery','ชุด412'],['details','รายละเอียดชุด'],['calendar','ปฏิทินจองชุด'],['payment','ชำระเงิน'],['reviews','รีวิวลูกค้า'],['contact','ติดต่อร้าน']];
+const menus=[['login','เข้าสู่ระบบลูกค้า'],['bookings','ข้อมูลการจอง'],['loyalty','สะสมแต้ม'],['gallery','อัลบั้มชุด'],['details','รายละเอียดชุด'],['calendar','ปฏิทินจองชุด'],['payment','ชำระเงิน'],['reviews','รีวิวลูกค้า'],['contact','ติดต่อร้าน']];
 const money=(n:number)=>n.toLocaleString('th-TH')+' บาท';
 export default function CustomerShop({info,products,reviews,popularIds,user,initialView,initialProduct,initialBooking}:{info:ShopInfo;products:Product[];reviews:Review[];popularIds:string[];user:{name:string;staff:boolean}|null;initialView:string;initialProduct:string;initialBooking:string}){
   const [view,setView]=useState([...menus.map(([id])=>id),'booking'].includes(initialView)?initialView:(user?'bookings':'login')),[menuOpen,setMenuOpen]=useState(false),[productId,setProductId]=useState(initialProduct||products[0]?.id||''),[bookingId,setBookingId]=useState(initialBooking);
