@@ -1767,28 +1767,53 @@ function Products({ products, adjustStock, setQrItem, saveEntity, deleteEntity, 
       )}
       {del && <ConfirmDelete name={del.name} onClose={() => setDel(null)} onConfirm={async () => { await deleteEntity("products", del.id); setDel(null); }} />}
       {catOpen && <CategoryManager categories={categories} saveEntity={saveEntity} deleteEntity={deleteEntity} onClose={() => setCatOpen(false)} />}
-      {stockAdj && <StockAdjustModal info={stockAdj} adjustStock={adjustStock} onClose={() => setStockAdj(null)} />}
+      {stockAdj && <StockAdjustModal info={stockAdj} adjustStock={adjustStock} saveEntity={saveEntity} onClose={() => setStockAdj(null)} />}
     </div>
   );
 }
 
 /* ============ ปรับสต็อก (กรอกจำนวน + ยืนยัน กันเผลอกด) ============ */
-function StockAdjustModal({ info, adjustStock, onClose }) {
+// ช่องทางการขายสินค้าออสเตรเลีย (ตอนกด "ขายออก")
+const SALE_CHANNELS = ["หน้าร้าน", "Facebook", "LINE", "Shopee", "TikTok", "Lazada", "อื่น ๆ"];
+
+function StockAdjustModal({ info, adjustStock, saveEntity = null, onClose }) {
   const { product, field, sign, label } = info;
   const current = product[field] || 0;
   const [qty, setQty] = useState(1);
   const [busy, setBusy] = useState(false);
   const isOut = sign < 0;
+  // ขายสินค้าออส = กรอกช่องทาง/ลูกค้า/ราคา แล้วลงรายรับในบัญชีรับจ่ายให้อัตโนมัติ
+  const isSale = isOut && field === "stockSell" && product.importedAustralia && !!saveEntity;
+  const [channel, setChannel] = useState(SALE_CHANNELS[0]);
+  const [channelOther, setChannelOther] = useState("");
+  const [customer, setCustomer] = useState("");
+  const [price, setPrice] = useState(product.sell || "");
+  const [err, setErr] = useState("");
+  const unit = product.unit || "ชิ้น";
   const n = Math.max(0, Math.floor(Number(qty) || 0));
   const next = Math.max(0, current + sign * n);
   const tooMuch = isOut && n > current; // เบิก/ขายออกมากกว่าที่มี
   const color = isOut ? C.red : C.green;
+  const unitPrice = Math.max(0, Number(price) || 0);
+  const total = Math.round(unitPrice * n * 100) / 100;
+  const channelName = channel === "อื่น ๆ" ? (channelOther.trim() || "อื่น ๆ") : channel;
+  const saleInvalid = isSale && unitPrice <= 0;
 
   async function apply() {
-    if (n <= 0 || tooMuch) return;
-    setBusy(true);
-    await adjustStock(product.id, field, sign * n);
-    onClose();
+    if (n <= 0 || tooMuch || saleInvalid) return;
+    setBusy(true); setErr("");
+    try {
+      if (isSale) {
+        // ลงรายรับก่อน ถ้าบันทึกไม่ได้จะไม่ตัดสต็อก
+        const desc = `ขายสินค้าออส ${product.id} ${product.name} × ${n} ${unit} (${baht(unitPrice)}/${unit}) · ช่องทาง ${channelName}${customer.trim() ? ` · ลูกค้า ${customer.trim()}` : ""}`;
+        await saveEntity("transactions", { id: genId("T-"), date: todayTH(), desc, cat: "รายรับ-ขาย", type: "in", amt: total, payee: channelName }, null);
+      }
+      await adjustStock(product.id, field, sign * n);
+      onClose();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
+      setBusy(false);
+    }
   }
 
   return (
@@ -1800,12 +1825,12 @@ function StockAdjustModal({ info, adjustStock, onClose }) {
           </div>
           <div className="min-w-0">
             <div className="text-sm font-semibold truncate">{product.name}</div>
-            <div className="text-xs" style={{ color: C.taupe }}>{product.id} · คงเหลือ <b style={{ color: C.charcoal }}>{current}</b> ชิ้น</div>
+            <div className="text-xs" style={{ color: C.taupe }}>{product.id} · คงเหลือ <b style={{ color: C.charcoal }}>{current}</b> {unit}</div>
           </div>
         </div>
 
         <div>
-          <label className="text-xs" style={{ color: C.taupe }}>จำนวน (ชิ้น)</label>
+          <label className="text-xs" style={{ color: C.taupe }}>จำนวน ({unit})</label>
           <div className="flex items-center gap-2 mt-1">
             <button type="button" onClick={() => setQty(q => Math.max(1, Math.floor(Number(q) || 1) - 1))} className="w-10 h-10 rounded-xl text-lg font-bold shrink-0" style={{ background: C.cream }}>−</button>
             <input type="number" min={1} value={qty} onChange={e => setQty(e.target.value)} autoFocus
@@ -1816,15 +1841,48 @@ function StockAdjustModal({ info, adjustStock, onClose }) {
 
         <div className="flex items-center justify-between text-sm px-1">
           <span style={{ color: C.taupe }}>คงเหลือหลังปรับ</span>
-          <span className="font-bold" style={{ color }}>{current} {isOut ? "→" : "→"} {next} ชิ้น</span>
+          <span className="font-bold" style={{ color }}>{current} → {next} {unit}</span>
         </div>
-        {tooMuch && <div className="text-xs px-3 py-2 rounded-lg" style={{ background: C.redBg, color: C.red }}>มีของแค่ {current} ชิ้น เบิก/ขายออกได้ไม่เกินนี้</div>}
+        {tooMuch && <div className="text-xs px-3 py-2 rounded-lg" style={{ background: C.redBg, color: C.red }}>มีของแค่ {current} {unit} เบิก/ขายออกได้ไม่เกินนี้</div>}
+
+        {isSale && (
+          <div className="space-y-3 p-3 rounded-xl border" style={{ borderColor: C.line }}>
+            <div>
+              <label className="text-xs" style={{ color: C.taupe }}>ช่องทางการขาย</label>
+              <div className="flex flex-wrap gap-1.5 mt-1">
+                {SALE_CHANNELS.map(ch => (
+                  <button key={ch} type="button" onClick={() => setChannel(ch)} className="px-3 py-1.5 rounded-full text-xs font-medium border"
+                    style={{ background: channel === ch ? C.charcoal : "#fff", color: channel === ch ? "#fff" : C.charcoal, borderColor: channel === ch ? C.charcoal : C.line }}>{ch}</button>
+                ))}
+              </div>
+              {channel === "อื่น ๆ" && <input value={channelOther} onChange={e => setChannelOther(e.target.value)} placeholder="ระบุช่องทาง"
+                className="w-full mt-2 px-3 py-2 text-sm rounded-xl border outline-none" style={{ borderColor: C.line }} />}
+            </div>
+            <div>
+              <label className="text-xs" style={{ color: C.taupe }}>ชื่อลูกค้า (เว้นว่างได้)</label>
+              <input value={customer} onChange={e => setCustomer(e.target.value)} placeholder="เช่น k.มุก"
+                className="w-full mt-1 px-3 py-2 text-sm rounded-xl border outline-none" style={{ borderColor: C.line }} />
+            </div>
+            <div>
+              <label className="text-xs" style={{ color: C.taupe }}>ราคาขายต่อ{unit} (บาท)</label>
+              <input type="number" min={0} step="any" value={price} onChange={e => setPrice(e.target.value)} placeholder="0"
+                className="w-full mt-1 px-3 py-2 text-sm rounded-xl border outline-none" style={{ borderColor: saleInvalid ? C.red : C.line }} />
+              {saleInvalid && <div className="text-[11px] mt-1" style={{ color: C.red }}>กรุณาใส่ราคาขาย</div>}
+            </div>
+            <div className="flex items-center justify-between text-sm px-1">
+              <span style={{ color: C.taupe }}>ยอดขายรวม</span>
+              <span className="font-bold" style={{ color: C.green }}>{baht(total)}</span>
+            </div>
+            <div className="text-[11px]" style={{ color: C.taupe }}>กดยืนยันแล้ว ระบบจะตัดสต็อก และลงรายรับ (หมวด รายรับ-ขาย) ในบัญชีรับจ่ายให้อัตโนมัติ</div>
+          </div>
+        )}
+        {err && <div className="text-xs px-3 py-2 rounded-lg" style={{ background: C.redBg, color: C.red }}>{err}</div>}
 
         <div className="flex gap-2 pt-1">
           <Btn variant="outline" onClick={onClose}>ยกเลิก</Btn>
-          <button type="button" onClick={apply} disabled={busy || n <= 0 || tooMuch}
-            className="flex-1 py-2.5 rounded-xl font-medium text-sm text-white transition active:scale-95" style={{ background: color, opacity: (busy || n <= 0 || tooMuch) ? 0.5 : 1 }}>
-            {busy ? "กำลังบันทึก..." : `ยืนยัน ${isOut ? "−" : "+"}${n} ชิ้น`}
+          <button type="button" onClick={apply} disabled={busy || n <= 0 || tooMuch || saleInvalid}
+            className="flex-1 py-2.5 rounded-xl font-medium text-sm text-white transition active:scale-95" style={{ background: color, opacity: (busy || n <= 0 || tooMuch || saleInvalid) ? 0.5 : 1 }}>
+            {busy ? "กำลังบันทึก..." : isSale ? `ยืนยันขาย ${n} ${unit} · ${baht(total)}` : `ยืนยัน ${isOut ? "−" : "+"}${n} ${unit}`}
           </button>
         </div>
       </div>
