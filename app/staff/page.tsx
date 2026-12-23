@@ -737,8 +737,9 @@ const NAV = [
   { id: "products", label: "สต็อกสินค้า", icon: Shirt, children: [
     { id: "products-rent", label: "สินค้าเช่า" },
     { id: "products-sell", label: "สินค้าขาย" },
-    { id: "products-australia", label: "สินค้านำเข้าจากออสเตรเลีย" },
   ] },
+  // สินค้าขายนำเข้าจากออสเตรเลีย — แยกเมนูเอง ไม่รวมกับสต็อกชุด
+  { id: "australia", label: "สินค้านำเข้าจากออสเตรเลีย", short: "สินค้าออส", icon: ShoppingBag },
   { id: "customers", label: "ลูกค้า", icon: Users },
   { id: "trash", label: "ถังขยะ / รูปที่กู้คืน", icon: Trash2 },
   { id: "orders", label: "รายการเช่า", icon: CalendarDays },
@@ -754,7 +755,7 @@ const ALL_PAGES = NAV.map((n) => n.id);
 const ROLE_PAGES = {
   "เจ้าของ": ALL_PAGES,
   "ผู้ดูแลระบบ": ALL_PAGES, // เหมือนเจ้าของ (ต่างแค่ลบบัญชีเจ้าของไม่ได้)
-  "พนักงานขาย": ["dash", "products", "customers", "orders", "online", "laundry", "trash"],
+  "พนักงานขาย": ["dash", "products", "australia", "customers", "orders", "online", "laundry", "trash"],
   "ลูกค้า": ["dash", "orders"],
 };
 const pagesForRole = (role) => ROLE_PAGES[role] || ["dash"]; // บทบาทไม่รู้จัก = เห็นแค่แดชบอร์ด
@@ -1026,7 +1027,8 @@ export default function App() {
 
         <main className="flex-1 px-3 md:px-7 py-5 md:py-7 pb-8 md:pb-7 max-w-7xl w-full mx-auto">
           {page === "dash" && <Dashboard {...ctx} go={go} />}
-          {baseOf(page) === "products" && <Products key={page} {...ctx} mode={page === "products-rent" ? "rent" : page === "products-sell" ? "sell" : page === "products-australia" ? "australia" : "all"} />}
+          {baseOf(page) === "products" && <Products key={page} {...ctx} mode={page === "products-rent" ? "rent" : page === "products-sell" ? "sell" : "all"} />}
+          {page === "australia" && <Products key={page} {...ctx} mode="australia" />}
           {page === "customers" && <Customers {...ctx} />}
           {page === "trash" && <StockTrash products={products} onChange={loadAll}/>}
           {page === "orders" && <Orders {...ctx} />}
@@ -1044,7 +1046,7 @@ export default function App() {
               const on = baseOf(page) === n.id;
               return (
                 <button key={n.id} onClick={() => go(n.id)} className="flex flex-col items-center gap-1 py-2.5 px-1 mx-1 rounded-xl" style={{ color: on ? C.gold : C.taupe, background: on ? C.goldBg : "transparent" }}>
-                  <n.icon size={20} /><span className="text-[10px] leading-tight text-center">{n.label}</span>
+                  <n.icon size={20} /><span className="text-[10px] leading-tight text-center">{n.short || n.label}</span>
                 </button>
               );
             })}
@@ -1067,7 +1069,8 @@ export default function App() {
                 const byId = Object.fromEntries(flat.map(n => [n.id, n]));
                 const sections = [
                   ["ภาพรวม", ["dash", "reports"]],
-                  ["สินค้า", ["products", "products-rent", "products-sell", "products-australia", "trash"]],
+                  ["สินค้า (ชุด)", ["products", "products-rent", "products-sell", "trash"]],
+                  ["สินค้าขาย (นำเข้า)", ["australia"]],
                   ["ลูกค้า / การเช่า", ["customers", "orders", "online", "laundry"]],
                   ["การเงิน", ["accounting"]],
                   ["ระบบ", ["userman"]],
