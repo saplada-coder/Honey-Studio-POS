@@ -1685,7 +1685,10 @@ function Products({ products, adjustStock, setQrItem, saveEntity, deleteEntity, 
       {mode !== 'australia' && <DressFinder value={dressCriteria} onChange={value=>{setDressCriteria(value);setQ('');setCatFilter('');}} />}
       {/* สรุปสต็อกรวม */}
       <div className="grid grid-cols-3 gap-3 mb-4">
-        {[["📦 รวมสต็อกเช่า", totalRent, C.gold], ["🛍️ รวมสต็อกขาย", totalSell, C.rose], ["⚠️ ใกล้หมด", lowCount, C.red]].map(([l, v, c]) => (
+        {(mode === "australia"
+          // สินค้าออสไม่มีของเช่า → แสดงจำนวนรายการ + จำนวนชิ้นคงเหลือแทน "สต็อกเช่า 0" ที่ชวนเข้าใจผิด
+          ? [["📦 จำนวนรายการ", list.length, C.gold], ["🛍️ คงเหลือรวม (ชิ้น)", totalSell, C.rose], ["⚠️ ถึงขั้นต่ำ", lowCount, C.red]]
+          : [["📦 รวมสต็อกเช่า", totalRent, C.gold], ["🛍️ รวมสต็อกขาย", totalSell, C.rose], ["⚠️ ใกล้หมด", lowCount, C.red]]).map(([l, v, c]) => (
           <Card key={l} className="p-3 text-center">
             <div className="text-xl font-bold" style={{ color: c, fontFamily: "Georgia,serif" }}>{v}</div>
             <div className="text-[11px] mt-0.5" style={{ color: C.taupe }}>{l}</div>
@@ -1811,31 +1814,47 @@ function Products({ products, adjustStock, setQrItem, saveEntity, deleteEntity, 
 /* ============ เลือกสินค้าออสเพื่อขายออก (ปุ่มลัด "ขายออก") ============ */
 function SellPickModal({ products, onPick, onClose }) {
   const [q, setQ] = useState("");
+  const [cat, setCat] = useState("");
   const match = productSearch(q);
-  const list = products.filter(p => match(p)).sort((a, b) => (b.stockSell > 0 ? 1 : 0) - (a.stockSell > 0 ? 1 : 0));
+  // หมวดที่มีสินค้าจริง + จำนวน (ให้กดกรองได้เร็ว ไม่ต้องเลื่อนหา 155 รายการ)
+  const cats = Object.entries(products.reduce((m, p) => { const k = p.cat || "อื่น ๆ"; m[k] = (m[k] || 0) + 1; return m; }, {})).sort((a: any, b: any) => b[1] - a[1]);
+  const list = products.filter(p => match(p) && (!cat || (p.cat || "อื่น ๆ") === cat)).sort((a, b) => (b.stockSell > 0 ? 1 : 0) - (a.stockSell > 0 ? 1 : 0));
+  const chip = (key, label, n) => (
+    <button key={key || "all"} type="button" onClick={() => setCat(key)} className="px-3 py-1.5 rounded-full text-xs font-medium border whitespace-nowrap shrink-0"
+      style={{ background: cat === key ? C.charcoal : "#fff", color: cat === key ? "#fff" : C.charcoal, borderColor: cat === key ? C.charcoal : C.line }}>{label} <span style={{ opacity: .6 }}>{n}</span></button>
+  );
   return (
-    <Modal onClose={onClose} title="ขายออก — เลือกสินค้า">
+    <Modal onClose={onClose} title="ขายออก — เลือกสินค้า" wide>
       <div className="space-y-3">
         <div className="relative">
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: C.taupe }} />
-          <input value={q} onChange={e => setQ(e.target.value)} autoFocus placeholder="ค้นหาชื่อ / รหัส AU-..."
-            className="w-full pl-9 pr-3 py-2.5 text-sm rounded-xl border outline-none" style={{ borderColor: C.line }} />
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="พิมพ์ชื่อสินค้า หรือรหัส AU-..."
+            className="w-full pl-9 pr-9 py-2.5 text-sm rounded-xl border outline-none" style={{ borderColor: C.line }} />
+          {q && <button type="button" onClick={() => setQ("")} className="absolute right-2 top-1/2 -translate-y-1/2 p-1"><X size={16} style={{ color: C.taupe }} /></button>}
         </div>
-        <div className="space-y-2 max-h-[60vh] overflow-y-auto">
-          {list.length === 0 && <div className="text-sm text-center py-6" style={{ color: C.taupe }}>ไม่พบสินค้า</div>}
+        <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
+          {chip("", "ทั้งหมด", products.length)}
+          {cats.map(([k, n]) => chip(k, k, n))}
+        </div>
+        <div className="text-[11px]" style={{ color: C.taupe }}>แตะที่สินค้าเพื่อขาย · พบ {list.length} รายการ</div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-[58vh] overflow-y-auto pr-1">
+          {list.length === 0 && <div className="col-span-full text-sm text-center py-6" style={{ color: C.taupe }}>ไม่พบสินค้า</div>}
           {list.map(p => {
             const out = (p.stockSell || 0) <= 0;
             return (
-              <button key={p.id} type="button" disabled={out} onClick={() => onPick(p)} className="w-full flex items-center gap-3 p-2.5 rounded-xl text-left"
-                style={{ background: C.cream, opacity: out ? 0.5 : 1 }}>
-                <div className="w-11 h-11 rounded-lg overflow-hidden shrink-0 flex items-center justify-center" style={{ background: "#fff" }}>
-                  {p.image ? <img src={p.image} alt="" className="w-full h-full object-cover" /> : <ShoppingBag size={18} style={{ color: C.taupe }} />}
+              <button key={p.id} type="button" disabled={out} onClick={() => onPick(p)} className="flex flex-col rounded-xl overflow-hidden text-left border active:scale-95 transition"
+                style={{ background: "#fff", borderColor: C.line, opacity: out ? 0.45 : 1 }}>
+                <div className="relative w-full aspect-square flex items-center justify-center" style={{ background: C.cream }}>
+                  {p.image ? <img src={p.image} alt="" loading="lazy" className="w-full h-full object-contain" /> : <ShoppingBag size={28} style={{ color: C.taupe }} />}
+                  <span className="absolute top-1.5 right-1.5 text-[11px] font-bold px-2 py-0.5 rounded-full" style={{ background: out ? C.red : "rgba(255,255,255,.92)", color: out ? "#fff" : C.charcoal }}>
+                    {out ? "หมด" : `เหลือ ${p.stockSell} ${p.unit || "ชิ้น"}`}
+                  </span>
                 </div>
-                <div className="flex-1 min-w-0">
-                  <div className="text-sm font-medium truncate">{p.name}</div>
-                  <div className="text-xs" style={{ color: C.taupe }}>{p.id}{p.packageSize ? ` · ${p.packageSize}` : ""} · {p.sell ? baht(p.sell) : "ยังไม่ใส่ราคา"}</div>
+                <div className="p-2">
+                  <div className="text-[13px] font-medium leading-snug line-clamp-2" style={{ minHeight: "2.5em" }}>{p.name}</div>
+                  <div className="text-[11px] mt-0.5" style={{ color: C.taupe }}>{p.id}{p.packageSize ? ` · ${p.packageSize}` : ""}</div>
+                  {p.sell > 0 && <div className="text-sm font-bold mt-0.5" style={{ color: C.gold }}>{baht(p.sell)}</div>}
                 </div>
-                <span className="text-xs font-bold shrink-0" style={{ color: out ? C.red : C.charcoal }}>{out ? "หมด" : `เหลือ ${p.stockSell} ${p.unit || "ชิ้น"}`}</span>
               </button>
             );
           })}
