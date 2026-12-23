@@ -768,6 +768,7 @@ export default function App() {
   const [mobile, setMobile] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [productsOpen, setProductsOpen] = useState(false); // เมนูย่อยสินค้า เปิด/ปิด
+  const [autoAdd, setAutoAdd] = useState(false); // ปุ่มลัด "เพิ่มสินค้าขาย" → เปิดฟอร์มเพิ่มสินค้าออสทันที
   const [loading, setLoading] = useState(true);
 
   const [me, setMe] = useState(null);
@@ -1028,7 +1029,7 @@ export default function App() {
         <main className="flex-1 px-3 md:px-7 py-5 md:py-7 pb-8 md:pb-7 max-w-7xl w-full mx-auto">
           {page === "dash" && <Dashboard {...ctx} go={go} />}
           {baseOf(page) === "products" && <Products key={page} {...ctx} mode={page === "products-rent" ? "rent" : page === "products-sell" ? "sell" : "all"} />}
-          {page === "australia" && <Products key={page} {...ctx} mode="australia" />}
+          {page === "australia" && <Products key={page} {...ctx} mode="australia" autoAdd={autoAdd} onAutoAddDone={() => setAutoAdd(false)} />}
           {page === "customers" && <Customers {...ctx} />}
           {page === "trash" && <StockTrash products={products} onChange={loadAll}/>}
           {page === "orders" && <Orders {...ctx} />}
@@ -1067,10 +1068,12 @@ export default function App() {
               {(() => {
                 const flat = navItems.flatMap(n => n.children ? [n, ...n.children.map(ch => ({ id: ch.id, label: ch.label, icon: n.icon }))] : [n]);
                 const byId = Object.fromEntries(flat.map(n => [n.id, n]));
+                // ปุ่มลัดเพิ่มสินค้าขาย (โผล่เฉพาะคนที่เข้าหน้าสินค้าออสได้)
+                if (byId["australia"]) byId["australia-add"] = { id: "australia-add", label: "เพิ่มสินค้าขาย", icon: Plus, run: () => { setAutoAdd(true); go("australia"); } };
                 const sections = [
                   ["ภาพรวม", ["dash", "reports"]],
                   ["สินค้า (ชุด)", ["products", "products-rent", "products-sell", "trash"]],
-                  ["สินค้าขาย (นำเข้า)", ["australia"]],
+                  ["สินค้าขาย (นำเข้า)", ["australia", "australia-add"]],
                   ["ลูกค้า / การเช่า", ["customers", "orders", "online", "laundry"]],
                   ["การเงิน", ["accounting"]],
                   ["ระบบ", ["userman"]],
@@ -1086,7 +1089,7 @@ export default function App() {
                       </div>
                       <div className="grid grid-cols-3 gap-2.5">
                         {items.map(n => (
-                          <button key={n.id} onClick={() => go(n.id)} className="flex flex-col items-center gap-1.5 p-3 rounded-2xl" style={{ background: page === n.id ? C.goldBg : C.cream }}>
+                          <button key={n.id} onClick={() => n.run ? n.run() : go(n.id)} className="flex flex-col items-center gap-1.5 p-3 rounded-2xl" style={{ background: page === n.id ? C.goldBg : C.cream }}>
                             <n.icon size={22} style={{ color: page === n.id ? C.gold : C.charcoal }} />
                             <span className="text-[11px] text-center leading-tight" style={{ color: C.charcoal }}>{n.label}</span>
                           </button>
@@ -1371,8 +1374,11 @@ function Dashboard({ go, products = [], rentals = [], orders = [], txns = [], ro
   const revData = totals.revenue;
 
   // สัดส่วนหมวดสินค้า — นับจากสินค้าจริงในคลัง แล้วคิดเป็น %
-  const catCount = products.reduce((m, p) => { const k = p.cat || "ไม่ระบุหมวด"; m[k] = (m[k] || 0) + 1; return m; }, {});
-  const catTotal = products.length || 1;
+  // แยกชุด กับ สินค้านำเข้าจากออสเตรเลีย ไม่นับรวมกัน
+  const dresses = products.filter(p => !p.importedAustralia);
+  const ausProducts = products.filter(p => p.importedAustralia);
+  const catCount = dresses.reduce((m, p) => { const k = p.cat || "ไม่ระบุหมวด"; m[k] = (m[k] || 0) + 1; return m; }, {});
+  const catTotal = dresses.length || 1;
   const catData = Object.entries(catCount)
     .map(([name, n]) => ({ name, count: n, value: Math.round((n / catTotal) * 100) }))
     .sort((a, b) => b.count - a.count);
@@ -1521,9 +1527,9 @@ function Dashboard({ go, products = [], rentals = [], orders = [], txns = [], ro
         <Card className="p-4">
           <div className="flex items-center justify-between mb-3"><span className="font-bold flex items-center gap-1.5"><AlertTriangle size={16} style={{ color: C.red }} />สตอกใกล้หมด</span><button onClick={() => go("products")} className="text-xs" style={{ color: C.gold }}>จัดการ</button></div>
           <div className="space-y-2.5">
-            {products.filter(p => {
+            {dresses.filter(p => {
               const lowRent = (p.type === "เช่า" || p.type === "ทั้งคู่") && p.stockRent <= 1;
-              const lowSell = (p.type === "ขาย" || p.type === "ทั้งคู่") && p.stockSell <= (p.importedAustralia ? p.minStock || 0 : 1);
+              const lowSell = (p.type === "ขาย" || p.type === "ทั้งคู่") && p.stockSell <= 1;
               return lowRent || lowSell;
             }).map(p => {
               const parts = [];
@@ -1539,6 +1545,24 @@ function Dashboard({ go, products = [], rentals = [], orders = [], txns = [], ro
             );})}
           </div>
         </Card>
+        {ausProducts.length > 0 && (
+          <Card className="p-4">
+            <div className="flex items-center justify-between mb-3"><span className="font-bold flex items-center gap-1.5"><ShoppingBag size={16} style={{ color: C.red }} />สินค้าออสใกล้หมด</span><button onClick={() => go("australia")} className="text-xs" style={{ color: C.gold }}>จัดการ</button></div>
+            <div className="space-y-2.5">
+              {(() => {
+                const low = ausProducts.filter(p => p.status !== "ปลดสต็อก" && p.stockSell <= (p.minStock || 0));
+                if (!low.length) return <div className="text-sm text-center py-4" style={{ color: C.taupe }}>ยังไม่มีสินค้าถึงสต็อกขั้นต่ำ</div>;
+                return low.map(p => (
+                  <div key={p.id} className="flex items-center gap-3 p-2.5 rounded-xl" style={{ background: p.stockSell === 0 ? C.redBg : C.cream }}>
+                    <Package size={18} style={{ color: p.stockSell === 0 ? C.red : C.taupe }} />
+                    <div className="flex-1 min-w-0"><div className="text-sm font-medium truncate">{p.name}</div><div className="text-xs" style={{ color: C.taupe }}>{p.id} · ขั้นต่ำ {p.minStock || 0}</div></div>
+                    <span className="text-sm font-bold" style={{ color: p.stockSell === 0 ? C.red : C.gold }}>เหลือ {p.stockSell} {p.unit || "ชิ้น"}</span>
+                  </div>
+                ));
+              })()}
+            </div>
+          </Card>
+        )}
       </div>
     </div>
   );
@@ -1580,7 +1604,7 @@ function CategoryManager({ categories, saveEntity, deleteEntity, onClose }) {
 }
 
 /* ============ 2. PRODUCTS ============ */
-function Products({ products, adjustStock, setQrItem, saveEntity, deleteEntity, categories, mode = "all" }) {
+function Products({ products, adjustStock, setQrItem, saveEntity, deleteEntity, categories, mode = "all", autoAdd = false, onAutoAddDone = () => {} }) {
   const [dressCriteria, setDressCriteria] = useState({...emptyDressCriteria});
   const [qrSelected, setQrSelected] = useState<string[]>([]);
   const [qrExporting, setQrExporting] = useState(false);
@@ -1623,6 +1647,8 @@ function Products({ products, adjustStock, setQrItem, saveEntity, deleteEntity, 
   }
   const openAdd = () => setForm({ mode: "add", data: { id: genId(mode === "australia" ? "AU-" : "HS-"), type: defaultType, importedAustralia: mode === "australia", status: "ว่าง", cat: mode === "australia" ? AUSTRALIA_CATEGORIES[0] : catNames[0] || "" } });
   const openEdit = (p) => setForm({ mode: "edit", data: p });
+  // มาจากปุ่มลัด "เพิ่มสินค้าขาย" → เปิดฟอร์มเพิ่มทันที
+  useEffect(() => { if (autoAdd) { openAdd(); onAutoAddDone(); } }, [autoAdd]);
 
   // สรุปสต็อก (ยุบจากหน้าคลังสินค้าเดิม) — คิดจากรายการที่กรองอยู่
   const totalRent = list.filter(p => p.type === "เช่า" || p.type === "ทั้งคู่").reduce((s, p) => s + (p.stockRent || 0), 0);
@@ -2361,7 +2387,7 @@ function Laundry({ laundry = [], saveEntity, deleteEntity, products = [] }) {
           title={form.mode === "add" ? "เพิ่มรายการซัก-ซ่อม" : "แก้ไขรายการซัก-ซ่อม"}
           fields={laundryFields(form.mode === "edit")}
           initial={form.data}
-          products={products}
+          products={products.filter(p => !p.importedAustralia)}
           onClose={() => setForm(null)}
           onSubmit={async (data) => { await saveEntity("laundry", data, form.mode === "edit" ? form.data.id : null); setForm(null); }}
         />
@@ -2904,7 +2930,10 @@ function Reports({ products = [], orders = [], rentals = [], txns = [] }) {
   const rentRevenue = rentals.filter(r => !r.online || r.paymentStatus === 'ชำระแล้ว').reduce((s, r) => s + (r.fee || 0) + (r.fine || 0) + (r.damage || 0), 0);
   const sellRevenue = orders.filter(o => o.type === "ขาย").reduce((s, o) => s + (o.total || 0), 0);
   const salesData = [{ name: "เช่า", ยอดขาย: rentRevenue }, { name: "ขาย", ยอดขาย: sellRevenue }];
-  const catReal = Object.entries(products.reduce((m, p) => { m[p.cat] = (m[p.cat] || 0) + 1; return m; }, {})).map(([name, value]) => ({ name, value }));
+  // แยกชุด กับ สินค้าออส (กราฟหมวด = ชุดเท่านั้น · Excel แยกชีต)
+  const dresses = products.filter(p => !p.importedAustralia);
+  const ausProducts = products.filter(p => p.importedAustralia);
+  const catReal = Object.entries(dresses.reduce((m, p) => { m[p.cat] = (m[p.cat] || 0) + 1; return m; }, {})).map(([name, value]) => ({ name, value }));
   const finSummary = accountingSummary(txns); // สูตรเดียวกับหน้าบัญชีและ PDF
   const finReal = [
     { name: "รายรับร้าน", ยอด: finSummary.income },
@@ -2914,7 +2943,8 @@ function Reports({ products = [], orders = [], rentals = [], txns = [] }) {
   ];
 
   const exportAll = () => exportExcel([
-    { name: "สินค้า", rows: products.map(p => ({ รหัส: p.id, ชื่อ: p.name, หมวด: p.cat, ประเภท: p.type, "ค่าเช่า": p.rent, "ราคาขาย": p.sell, "สต็อกเช่า": p.stockRent, "สต็อกขาย": p.stockSell, สถานะ: p.status })) },
+    { name: "สินค้า (ชุด)", rows: dresses.map(p => ({ รหัส: p.id, ชื่อ: p.name, หมวด: p.cat, ประเภท: p.type, "ค่าเช่า": p.rent, "ราคาขาย": p.sell, "สต็อกเช่า": p.stockRent, "สต็อกขาย": p.stockSell, สถานะ: p.status })) },
+    { name: "สินค้าออส", rows: ausProducts.map(p => ({ รหัส: p.id, ชื่อ: p.name, หมวด: p.cat, "ขนาด": p.packageSize || "", "ราคาทุน": p.cost, "ราคาขาย": p.sell, "คงเหลือ": p.stockSell, "หน่วย": p.unit || "ชิ้น", "สต็อกขั้นต่ำ": p.minStock || 0, "วันหมดอายุ": p.expiryDate || "", สถานะ: p.status })) },
     { name: "คำสั่งซื้อ", rows: orders.map(o => ({ "เลขที่": o.id, "ลูกค้า": o.cust, ประเภท: o.type, รายการ: o.items, "ยอดรวม": o.total, สถานะ: o.status, "วันที่": o.date })) },
     { name: "การเช่า", rows: rentals.map(r => ({ "เลขที่": r.id, "ลูกค้า": r.cust, รายการ: r.item, "วันรับ": r.start, "วันคืน": r.end, สถานะ: r.status })) },
     { name: "บัญชี", rows: txns.map(t => ({ รหัส: t.id, "วันที่": t.date, รายละเอียด: t.desc, หมวด: t.cat, ประเภท: t.type === "in" ? "รายรับ" : "รายจ่าย", "จำนวนเงิน": t.amt })) },
