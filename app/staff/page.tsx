@@ -768,7 +768,7 @@ export default function App() {
   const [mobile, setMobile] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [productsOpen, setProductsOpen] = useState(false); // เมนูย่อยสินค้า เปิด/ปิด
-  const [autoAdd, setAutoAdd] = useState(false); // ปุ่มลัด "เพิ่มสินค้าขาย" → เปิดฟอร์มเพิ่มสินค้าออสทันที
+  const [autoAdd, setAutoAdd] = useState<false | "add" | "sell">(false); // ปุ่มลัดในเมนู: "add" = เปิดฟอร์มเพิ่มสินค้าออส · "sell" = เปิดหน้าต่างเลือกสินค้าเพื่อขายออก
   const [loading, setLoading] = useState(true);
 
   const [me, setMe] = useState(null);
@@ -1069,11 +1069,14 @@ export default function App() {
                 const flat = navItems.flatMap(n => n.children ? [n, ...n.children.map(ch => ({ id: ch.id, label: ch.label, icon: n.icon }))] : [n]);
                 const byId = Object.fromEntries(flat.map(n => [n.id, n]));
                 // ปุ่มลัดเพิ่มสินค้าขาย (โผล่เฉพาะคนที่เข้าหน้าสินค้าออสได้)
-                if (byId["australia"]) byId["australia-add"] = { id: "australia-add", label: "เพิ่มสินค้าขาย", icon: Plus, run: () => { setAutoAdd(true); go("australia"); } };
+                if (byId["australia"]) {
+                  byId["australia-add"] = { id: "australia-add", label: "เพิ่มสินค้าขาย", icon: Plus, run: () => { setAutoAdd("add"); go("australia"); } };
+                  byId["australia-sell"] = { id: "australia-sell", label: "ขายออก", icon: Coins, run: () => { setAutoAdd("sell"); go("australia"); } };
+                }
                 const sections = [
                   ["ภาพรวม", ["dash", "reports"]],
                   ["สินค้า (ชุด)", ["products", "products-rent", "products-sell", "trash"]],
-                  ["สินค้าขาย (นำเข้า)", ["australia", "australia-add"]],
+                  ["สินค้าขาย (นำเข้า)", ["australia", "australia-add", "australia-sell"]],
                   ["ลูกค้า / การเช่า", ["customers", "orders", "online", "laundry"]],
                   ["การเงิน", ["accounting"]],
                   ["ระบบ", ["userman"]],
@@ -1648,7 +1651,8 @@ function Products({ products, adjustStock, setQrItem, saveEntity, deleteEntity, 
   const openAdd = () => setForm({ mode: "add", data: { id: genId(mode === "australia" ? "AU-" : "HS-"), type: defaultType, importedAustralia: mode === "australia", status: "ว่าง", cat: mode === "australia" ? AUSTRALIA_CATEGORIES[0] : catNames[0] || "" } });
   const openEdit = (p) => setForm({ mode: "edit", data: p });
   // มาจากปุ่มลัด "เพิ่มสินค้าขาย" → เปิดฟอร์มเพิ่มทันที
-  useEffect(() => { if (autoAdd) { openAdd(); onAutoAddDone(); } }, [autoAdd]);
+  const [sellPick, setSellPick] = useState(false); // หน้าต่างเลือกสินค้าออสเพื่อขายออก (จากปุ่มลัด)
+  useEffect(() => { if (autoAdd === "add") { openAdd(); onAutoAddDone(); } else if (autoAdd === "sell") { setSellPick(true); onAutoAddDone(); } }, [autoAdd]);
 
   // สรุปสต็อก (ยุบจากหน้าคลังสินค้าเดิม) — คิดจากรายการที่กรองอยู่
   const totalRent = list.filter(p => p.type === "เช่า" || p.type === "ทั้งคู่").reduce((s, p) => s + (p.stockRent || 0), 0);
@@ -1674,6 +1678,7 @@ function Products({ products, adjustStock, setQrItem, saveEntity, deleteEntity, 
         <div className="flex gap-2">
           <Btn variant="outline" icon={Download} onClick={exportProducts}>ส่งออก</Btn>
           {mode !== "australia" && <Btn variant="outline" icon={Tag} onClick={() => setCatOpen(true)}>หมวดหมู่</Btn>}
+          {mode === "australia" && <Btn icon={Coins} variant="outline" onClick={() => setSellPick(true)}>ขายออก</Btn>}
           <Btn icon={Plus} onClick={openAdd}>เพิ่มสินค้า</Btn>
         </div>
       } />
@@ -1797,7 +1802,46 @@ function Products({ products, adjustStock, setQrItem, saveEntity, deleteEntity, 
       {del && <ConfirmDelete name={del.name} onClose={() => setDel(null)} onConfirm={async () => { await deleteEntity("products", del.id); setDel(null); }} />}
       {catOpen && <CategoryManager categories={categories} saveEntity={saveEntity} deleteEntity={deleteEntity} onClose={() => setCatOpen(false)} />}
       {stockAdj && <StockAdjustModal info={stockAdj} adjustStock={adjustStock} saveEntity={saveEntity} onClose={() => setStockAdj(null)} />}
+      {sellPick && <SellPickModal products={products.filter(p => p.importedAustralia && p.status !== "ปลดสต็อก")} onClose={() => setSellPick(false)}
+        onPick={(p) => { setSellPick(false); setStockAdj({ product: p, field: "stockSell", sign: -1, label: "ขายสินค้า" }); }} />}
     </div>
+  );
+}
+
+/* ============ เลือกสินค้าออสเพื่อขายออก (ปุ่มลัด "ขายออก") ============ */
+function SellPickModal({ products, onPick, onClose }) {
+  const [q, setQ] = useState("");
+  const match = productSearch(q);
+  const list = products.filter(p => match(p)).sort((a, b) => (b.stockSell > 0 ? 1 : 0) - (a.stockSell > 0 ? 1 : 0));
+  return (
+    <Modal onClose={onClose} title="ขายออก — เลือกสินค้า">
+      <div className="space-y-3">
+        <div className="relative">
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: C.taupe }} />
+          <input value={q} onChange={e => setQ(e.target.value)} autoFocus placeholder="ค้นหาชื่อ / รหัส AU-..."
+            className="w-full pl-9 pr-3 py-2.5 text-sm rounded-xl border outline-none" style={{ borderColor: C.line }} />
+        </div>
+        <div className="space-y-2 max-h-[60vh] overflow-y-auto">
+          {list.length === 0 && <div className="text-sm text-center py-6" style={{ color: C.taupe }}>ไม่พบสินค้า</div>}
+          {list.map(p => {
+            const out = (p.stockSell || 0) <= 0;
+            return (
+              <button key={p.id} type="button" disabled={out} onClick={() => onPick(p)} className="w-full flex items-center gap-3 p-2.5 rounded-xl text-left"
+                style={{ background: C.cream, opacity: out ? 0.5 : 1 }}>
+                <div className="w-11 h-11 rounded-lg overflow-hidden shrink-0 flex items-center justify-center" style={{ background: "#fff" }}>
+                  {p.image ? <img src={p.image} alt="" className="w-full h-full object-cover" /> : <ShoppingBag size={18} style={{ color: C.taupe }} />}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-medium truncate">{p.name}</div>
+                  <div className="text-xs" style={{ color: C.taupe }}>{p.id}{p.packageSize ? ` · ${p.packageSize}` : ""} · {p.sell ? baht(p.sell) : "ยังไม่ใส่ราคา"}</div>
+                </div>
+                <span className="text-xs font-bold shrink-0" style={{ color: out ? C.red : C.charcoal }}>{out ? "หมด" : `เหลือ ${p.stockSell} ${p.unit || "ชิ้น"}`}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </Modal>
   );
 }
 
