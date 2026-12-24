@@ -81,7 +81,7 @@ export async function accountingPdf(entries: AccountingPdfEntry[], label: string
 
   // ── หัวรายงาน ──
   doc.font('ThaiBold').fontSize(18).fillColor(COLOR.text).text('บัญชีรายรับ–รายจ่าย', left, 36);
-  doc.font('Thai').fontSize(11).fillColor(COLOR.muted).text(`ช่วงเวลา: ${label}     ${entries.length} รายการ`, left, 62);
+  doc.font('Thai').fontSize(11).fillColor(COLOR.muted).text(`${label.includes('ช่วงเวลา') ? label : `ช่วงเวลา: ${label}`}     ${entries.length} รายการ`, left, 62);
 
   // คำอธิบายสี
   const legend: [string, string, string][] = [

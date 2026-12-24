@@ -159,6 +159,7 @@ model Transaction {
   slipsAdvance String @default("") // รูปบิล/สลิปของรายการที่จ่ายด้วยเงินส่วนบุคคล (JSON array ของ URL)
   slipsTransfer String @default("") // รูปบิล/สลิปของรายการที่จ่ายด้วยเงินส่วนกลาง (JSON array ของ URL)
   slips     String   @default("") // รูปบิล/สลิป (JSON array ของ URL บน Vercel Blob สูงสุด 5 รูป)
+  book      String   @default("") // แยกบัญชี: "" = Honey Studio · "thai-aus" = สินค้าไทย-ออส
   auto      Boolean  @default(false)
   createdAt DateTime @default(now())
 }
@@ -173,6 +174,7 @@ model AdvanceRepayment {
   amt       Float    @default(0) // บาท (ใส่สตางค์ได้)
   note      String   @default("")
   slips     String   @default("") // สลิปโอนคืน (JSON array ของ URL)
+  book      String   @default("") // แยกบัญชี: "" = Honey Studio · "thai-aus" = สินค้าไทย-ออส
   createdAt DateTime @default(now())
 }
 

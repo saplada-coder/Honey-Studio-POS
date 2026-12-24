@@ -694,7 +694,18 @@ const TXN_CATS = [
   "ค่าเช่าที่", "ค่าน้ำ-ไฟ-เน็ต", "ค่าโทรศัพท์", "ค่าจ้าง", "ค่าขนส่ง", "ค่าเดินทาง",
   "ของใช้สำนักงาน", "อุปกรณ์ร้าน", "ต้นทุนสินค้า", "ค่าดูแลสินค้า", "ค่าเซ้งร้าน", "รายจ่าย-อื่นๆ",
 ];
+// แยกบัญชีรับจ่าย 2 เล่ม — ค่า book ใน DB: "thai-aus" = สินค้าไทย-ออส · อย่างอื่น ("" ข้อมูลเดิม / "honey") = Honey Studio
+// รายการเช่าอัตโนมัติไม่มี book → อยู่ Honey Studio เสมอ
+const ACCOUNT_BOOKS = [
+  { value: "honey", label: "Honey Studio", sub: "ร้านเช่าชุด" },
+  { value: "thai-aus", label: "สินค้าไทย-ออส", sub: "สินค้านำเข้า ไทย–ออสเตรเลีย" },
+];
+const bookOf = (t) => (t && t.book === "thai-aus" ? "thai-aus" : "honey");
+const bookLabel = (v) => ACCOUNT_BOOKS.find((b) => b.value === v)?.label || "Honey Studio";
+const bookField = { key: "book", label: "บัญชี", type: "select", required: true, options: ACCOUNT_BOOKS.map(({ value, label }) => ({ value, label })) };
+
 const txnFields = (isEdit, names = [], cats = TXN_CATS) => [
+  bookField,
   { key: "id", label: "รหัสรายการ", required: true, readOnly: isEdit, placeholder: "เช่น T-9001" },
   { key: "date", label: "วันที่", placeholder: "เช่น 16 มิ.ย. 69" },
   { key: "type", label: "ประเภท", type: "select", options: [{ value: "in", label: "รายรับ" }, { value: "out", label: "รายจ่าย" }], required: true },
@@ -1352,7 +1363,8 @@ function Dashboard({ go, products = [], rentals = [], orders = [], txns = [], ro
   const rentalPeriod=rentalView==='day'?rentalDay:rentalView==='month'?rentalMonth:rentalYear;
   const periodTotals=rentalPeriodTotals(rentals,thaiToday(),rentalPeriod);
   const canSeeMoney = pagesForRole(role).includes("accounting");
-  const monthAsc = monthlyRows(withDepositPeriod(txns));
+  // แดชบอร์ด = ภาพรวมร้าน Honey Studio เท่านั้น (บัญชีสินค้าไทย-ออสแยกต่างหาก)
+  const monthAsc = monthlyRows(withDepositPeriod(txns.filter((t) => bookOf(t) === "honey")));
   const totalIn = monthAsc.reduce((s, r) => s + r.in, 0);
   const totalOut = monthAsc.reduce((s, r) => s + r.out, 0);
   const totalDepHeld = monthAsc.reduce((s, r) => s + r.depIn - r.depOut, 0);
@@ -1496,7 +1508,7 @@ function Dashboard({ go, products = [], rentals = [], orders = [], txns = [], ro
           <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
             <div>
               <span className="font-bold">ยอดรายเดือน</span>
-              <span className="text-xs ml-2" style={{ color: C.taupe }}>จากบัญชีรับจ่าย</span>
+              <span className="text-xs ml-2" style={{ color: C.taupe }}>จากบัญชีรับจ่าย Honey Studio</span>
             </div>
             <div className="flex items-center gap-3 text-xs flex-wrap">
               <span style={{ color: C.green }}>รายรับร้าน {baht(totalIn)}</span>
@@ -1900,7 +1912,8 @@ function StockAdjustModal({ info, adjustStock, saveEntity = null, onClose }) {
       if (recordIncome) {
         // ลงรายรับก่อน ถ้าบันทึกไม่ได้จะไม่ตัดสต็อก
         const desc = `ขายสินค้าออส ${product.id} ${product.name} × ${n} ${unit} (${baht(unitPrice)}/${unit}) · ช่องทาง ${channelName}${customer.trim() ? ` · ลูกค้า ${customer.trim()}` : ""}`;
-        await saveEntity("transactions", { id: genId("T-"), date: todayTH(), desc, cat: "รายรับ-ขาย", type: "in", amt: total, payee: channelName }, null);
+        // สินค้าออส → ลงบัญชี "สินค้าไทย-ออส" (แยกจาก Honey Studio)
+        await saveEntity("transactions", { id: genId("T-"), date: todayTH(), desc, cat: "รายรับ-ขาย", type: "in", amt: total, payee: channelName, book: product.importedAustralia ? "thai-aus" : "honey" }, null);
       }
       await adjustStock(product.id, field, sign * n);
       onClose();
@@ -1967,7 +1980,7 @@ function StockAdjustModal({ info, adjustStock, saveEntity = null, onClose }) {
               <span className="font-bold" style={{ color: C.green }}>{baht(total)}</span>
             </div>}
             <div className="text-[11px]" style={{ color: C.taupe }}>{recordIncome
-              ? "กดยืนยันแล้ว ระบบจะตัดสต็อก และลงรายรับ (หมวด รายรับ-ขาย) ในบัญชีรับจ่ายให้อัตโนมัติ"
+              ? "กดยืนยันแล้ว ระบบจะตัดสต็อก และลงรายรับ (หมวด รายรับ-ขาย) ในบัญชี สินค้าไทย-ออส ให้อัตโนมัติ"
               : "ไม่ได้ใส่ราคา → ตัดสต็อกอย่างเดียว ไม่ลงบัญชีรับจ่าย"}</div>
           </div>
         )}
@@ -2470,6 +2483,7 @@ const PAYER_NAMES = ["Eupeve", "Namtan", "Mook"];
 
 // ฟอร์ม "บันทึกการโอนคืนเงินสำรองจ่าย" — บริษัทโอนคืนเป็นก้อน ครอบคลุมหลายรายการรวมกัน
 const repayFields = (isEdit, names = []) => [
+  bookField,
   { key: "id", label: "รหัสการโอนคืน", required: true, readOnly: isEdit, placeholder: "เช่น AR-3021" },
   { key: "date", label: "วันที่โอนคืน", placeholder: "เช่น 25 ก.ย. 69" },
   { key: "person", label: "โอนคืนให้ (พนักงานที่สำรองจ่าย)", type: "combo", options: names, placeholder: "พิมพ์ชื่อใหม่", required: true },
@@ -2478,7 +2492,12 @@ const repayFields = (isEdit, names = []) => [
   { key: "slips", label: "แนบสลิปโอนคืน (สูงสุด 5 รูป)", type: "images", max: 5 },
 ];
 
-function Accounting({ txns: rawTxns = [], repays = [], saveEntity, deleteEntity }) {
+function Accounting({ txns: allTxns = [], repays: allRepays = [], saveEntity, deleteEntity }) {
+  // เลือกเล่มบัญชี: Honey Studio / สินค้าไทย-ออส — ทุกอย่างในหน้านี้ (รายการ สรุป กราฟ สำรองจ่าย Export) คิดเฉพาะเล่มที่เลือก
+  const [book, setBook] = useState("honey");
+  const rawTxns = useMemo(() => allTxns.filter((t) => bookOf(t) === book), [allTxns, book]);
+  const repays = allRepays.filter((r) => bookOf(r) === book);
+  const bookName = bookLabel(book);
   // ยอดแต่ละเดือนไม่ปนกัน: คืนมัดจำนับเข้าเดือนที่รับมัดจำ (periodDate) — วันที่จริงของรายการยังแสดงตามเดิม
   const txns = useMemo(() => withDepositPeriod(rawTxns), [rawTxns]);
   const [accountSection, setAccountSection] = useState('ledger');
@@ -2533,10 +2552,10 @@ function Accounting({ txns: rawTxns = [], repays = [], saveEntity, deleteEntity 
   // หมวด: มาตรฐาน + หมวดที่เคยกรอกไว้ (ไม่ซ้ำ)
   const catOptions = [...TXN_CATS, ...new Set(txns.map((t) => String(t.cat || "").trim()).filter((c) => c && !TXN_CATS.includes(c)))];
 
-  const openAdd = () => setForm({ mode: "add", data: { id: genId("T-"), type: "in", date: todayTH() } });
+  const openAdd = () => setForm({ mode: "add", data: { id: genId("T-"), type: "in", date: todayTH(), book } });
   // periodDate ใช้จัดเดือนเท่านั้น ไม่ส่งไปบันทึก
-  const openEdit = ({ periodDate, ...t }) => setForm({ mode: "edit", data: t });
-  const openAddRepay = () => setRepayForm({ mode: "add", data: { id: genId("AR-"), date: todayTH() } });
+  const openEdit = ({ periodDate, ...t }) => setForm({ mode: "edit", data: { ...t, book: bookOf(t) } });
+  const openAddRepay = () => setRepayForm({ mode: "add", data: { id: genId("AR-"), date: todayTH(), book } });
   const pickMonth = (k) => setMonth((cur) => (cur === k ? "" : k));
 
   // ===== กดดูรายละเอียดรายเดือน (จากตาราง/กราฟสรุป) =====
@@ -2586,7 +2605,7 @@ function Accounting({ txns: rawTxns = [], repays = [], saveEntity, deleteEntity 
     ];
     const repaySheet = repays.map((r) => ({ "รหัส": r.id, "วันที่": r.date, "โอนคืนให้": r.person, "จำนวนเงิน": r.amt, "หมายเหตุ": r.note || "", "สลิป (ลิงก์)": parseUrls(r.slips).join("\n") }));
     exportExcel([
-      { name: `บัญชี ${label}`, rows },
+      { name: `บัญชี ${label}`.slice(0, 31), rows },
       { name: "สรุปยอด", rows: totalsSheet },
       { name: "รายละเอียดค่าใช้จ่าย", rows: [
         ...expenseBreakdown(list).flatMap((g) => [
@@ -2598,9 +2617,10 @@ function Accounting({ txns: rawTxns = [], repays = [], saveEntity, deleteEntity 
       { name: "สรุปรายเดือน", rows: summary },
       { name: "สรุปสำรองจ่าย", rows: advSheet },
       { name: "ประวัติโอนคืน", rows: repaySheet },
-    ], `บัญชี-${label.replace(/\s+/g, "")}.xlsx`);
+    ], `บัญชี-${bookName.replace(/\s+/g, "")}-${label.replace(/\s+/g, "")}.xlsx`);
   };
   const exportMonth = () => exportRows(visible, month || "ทั้งหมด");
+  const pdfLabel = `บัญชี ${bookName} · ช่วงเวลา: ${month || 'ทั้งหมด'}`;
   const exportPdf = async () => {
     setPdfExporting(true);
     setPdfExportError('');
@@ -2609,7 +2629,7 @@ function Accounting({ txns: rawTxns = [], repays = [], saveEntity, deleteEntity 
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          label: month || 'ทั้งหมด',
+          label: pdfLabel,
           // ส่งรายการคืนมัดจำของเดือนนี้ไปด้วย (อาจคืนเดือนถัดไป) เพื่อให้ PDF จับคู่รับ/คืนได้ครบ
           entries: visible.map(({ date, desc, cat, type, amt }) => ({ date, desc, cat, type, amt })),
         }),
@@ -2621,7 +2641,7 @@ function Accounting({ txns: rawTxns = [], repays = [], saveEntity, deleteEntity 
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement('a');
       link.href = url;
-      link.download = `บัญชี-${(month || 'ทั้งหมด').replace(/[\\/:*?"<>|\s]+/g, '')}.pdf`;
+      link.download = `บัญชี-${bookName.replace(/\s+/g, '')}-${(month || 'ทั้งหมด').replace(/[\\/:*?"<>|\s]+/g, '')}.pdf`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -2635,11 +2655,28 @@ function Accounting({ txns: rawTxns = [], repays = [], saveEntity, deleteEntity 
 
   return (
     <div>
-      <PageHead title="บัญชีรับจ่าย" sub="เลือกบัญชีที่ต้องการดูหรือบันทึก" action={accountSection === 'ledger' ? <Btn icon={Plus} onClick={openAdd}>เพิ่มรายการ</Btn> : null} />
-      <nav aria-label="เลือกส่วนบัญชี" className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-5">
+      <PageHead title={`บัญชีรับจ่าย · ${bookName}`} sub="เลือกบัญชีที่ต้องการดูหรือบันทึก" action={accountSection === 'ledger' ? <Btn icon={Plus} onClick={openAdd}>เพิ่มรายการ</Btn> : null} />
+      {/* เลือกเล่มบัญชี — แยกกันเด็ดขาด ยอดไม่ปนกัน */}
+      <div role="tablist" aria-label="เลือกบัญชี" className="grid grid-cols-2 gap-2 mb-3">
+        {ACCOUNT_BOOKS.map((b) => {
+          const on = book === b.value;
+          const n = allTxns.filter((t) => bookOf(t) === b.value).length;
+          return (
+            <button key={b.value} type="button" role="tab" aria-selected={on}
+              onClick={() => { setBook(b.value); setMonth(""); setDetailMonth(null); if (b.value !== "honey" && accountSection === "cash") setAccountSection("ledger"); }}
+              className="text-left rounded-2xl p-3 md:p-4 border-2 transition-colors"
+              style={{ background: on ? C.charcoal : "#fff", color: on ? "#fff" : C.charcoal, borderColor: on ? C.charcoal : C.line }}>
+              <span className="flex items-center gap-2 font-bold text-sm md:text-base">{b.value === "honey" ? <Shirt size={18} /> : <ShoppingBag size={18} />}{b.label}</span>
+              <span className="block text-xs mt-0.5" style={{ opacity: .75 }}>{b.sub} · {n} รายการ</span>
+            </button>
+          );
+        })}
+      </div>
+      <nav aria-label="เลือกส่วนบัญชี" className={`grid grid-cols-2 ${book === "honey" ? "md:grid-cols-4" : "md:grid-cols-3"} gap-2 mb-5`}>
         {[
-          ['ledger', 'รายรับ–รายจ่าย', 'รายการรับจ่ายของร้าน', BarChart3],
-          ['cash', 'เงินสดที่ร้าน', 'เงินเข้า ออก และยอดเงินสด', Wallet],
+          ['ledger', 'รายรับ–รายจ่าย', `รายการรับจ่ายของ ${bookName}`, BarChart3],
+          // เงินสดที่ร้าน = ลิ้นชักเงินสดหน้าร้าน Honey Studio เท่านั้น
+          ...(book === "honey" ? [['cash', 'เงินสดที่ร้าน', 'เงินเข้า ออก และยอดเงินสด', Wallet]] : []),
           ['advances', 'เงินสำรองจ่าย', 'ยอดค้างคืนและประวัติโอนคืน', Users],
           ['monthly', 'สรุปรายเดือน', 'กราฟและยอดรวมแต่ละเดือน', CalIcon],
         ].map(([key, label, description, Icon]) => (
@@ -2652,7 +2689,7 @@ function Accounting({ txns: rawTxns = [], repays = [], saveEntity, deleteEntity 
           </button>
         ))}
       </nav>
-      {accountSection === 'cash' && <CashBook />}
+      {accountSection === 'cash' && book === "honey" && <CashBook />}
 
       {accountSection === 'ledger' && <>
       {/* เลือกเดือน + ส่งออก */}
@@ -3000,7 +3037,7 @@ function Reports({ products = [], orders = [], rentals = [], txns = [] }) {
   const dresses = products.filter(p => !p.importedAustralia);
   const ausProducts = products.filter(p => p.importedAustralia);
   const catReal = Object.entries(dresses.reduce((m, p) => { m[p.cat] = (m[p.cat] || 0) + 1; return m; }, {})).map(([name, value]) => ({ name, value }));
-  const finSummary = accountingSummary(txns); // สูตรเดียวกับหน้าบัญชีและ PDF
+  const finSummary = accountingSummary(txns.filter((t) => bookOf(t) === "honey")); // สูตรเดียวกับหน้าบัญชีและ PDF · เฉพาะบัญชี Honey Studio
   const finReal = [
     { name: "รายรับร้าน", ยอด: finSummary.income },
     { name: "รายจ่ายร้าน", ยอด: finSummary.expense },
@@ -3013,7 +3050,7 @@ function Reports({ products = [], orders = [], rentals = [], txns = [] }) {
     { name: "สินค้าออส", rows: ausProducts.map(p => ({ รหัส: p.id, ชื่อ: p.name, หมวด: p.cat, "ขนาด": p.packageSize || "", "ราคาทุน": p.cost, "ราคาขาย": p.sell, "คงเหลือ": p.stockSell, "หน่วย": p.unit || "ชิ้น", "สต็อกขั้นต่ำ": p.minStock || 0, "วันหมดอายุ": p.expiryDate || "", สถานะ: p.status })) },
     { name: "คำสั่งซื้อ", rows: orders.map(o => ({ "เลขที่": o.id, "ลูกค้า": o.cust, ประเภท: o.type, รายการ: o.items, "ยอดรวม": o.total, สถานะ: o.status, "วันที่": o.date })) },
     { name: "การเช่า", rows: rentals.map(r => ({ "เลขที่": r.id, "ลูกค้า": r.cust, รายการ: r.item, "วันรับ": r.start, "วันคืน": r.end, สถานะ: r.status })) },
-    { name: "บัญชี", rows: txns.map(t => ({ รหัส: t.id, "วันที่": t.date, รายละเอียด: t.desc, หมวด: t.cat, ประเภท: t.type === "in" ? "รายรับ" : "รายจ่าย", "จำนวนเงิน": t.amt })) },
+    { name: "บัญชี", rows: txns.map(t => ({ บัญชี: bookLabel(bookOf(t)), รหัส: t.id, "วันที่": t.date, รายละเอียด: t.desc, หมวด: t.cat, ประเภท: t.type === "in" ? "รายรับ" : "รายจ่าย", "จำนวนเงิน": t.amt })) },
   ], "honey-studio-รายงาน.xlsx");
 
   return (
