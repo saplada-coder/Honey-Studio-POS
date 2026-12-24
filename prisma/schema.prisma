@@ -139,6 +139,7 @@ model CashEntry {
   type                 String
   amt                  Float
   sourceTransactionId  String?  @unique
+  book                 String   @default("") // แยกสมุดเงินสด: "" = Honey Studio · "thai-aus" = สินค้าไทย-ออส
   createdAt            DateTime @default(now())
 }
 

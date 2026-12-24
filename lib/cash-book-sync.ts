@@ -1,6 +1,9 @@
 import type { Prisma, Transaction } from '@/app/generated/prisma/client';
 
-type CashBookTransaction = Pick<Transaction, 'id' | 'date' | 'desc' | 'type' | 'amt' | 'cashAtShop'>;
+type CashBookTransaction = Pick<Transaction, 'id' | 'date' | 'desc' | 'type' | 'amt' | 'cashAtShop'> & { book?: string | null };
+
+// สมุดเงินสดแยกตามบัญชี: "thai-aus" = สินค้าไทย-ออส · อย่างอื่น = Honey Studio (เก็บเป็น "")
+export const cashBookOf = (book?: string | null) => (book === 'thai-aus' ? 'thai-aus' : '');
 
 export function cashEntryFromTransaction(transaction: CashBookTransaction) {
   const amount = Math.round(transaction.amt * 100) / 100;
@@ -13,6 +16,7 @@ export function cashEntryFromTransaction(transaction: CashBookTransaction) {
     desc: transaction.desc,
     type: transaction.type,
     amt: amount,
+    book: cashBookOf(transaction.book),
   };
 }
 
@@ -27,6 +31,6 @@ export async function syncCashEntryForTransaction(client: Prisma.TransactionClie
   await client.cashEntry.upsert({
     where: { sourceTransactionId },
     create: entry,
-    update: data,
+    update: data, // ย้ายรายการไปอีกบัญชี → เงินสดย้ายสมุดตามไปด้วย
   });
 }

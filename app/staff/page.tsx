@@ -2663,7 +2663,7 @@ function Accounting({ txns: allTxns = [], repays: allRepays = [], saveEntity, de
           const n = allTxns.filter((t) => bookOf(t) === b.value).length;
           return (
             <button key={b.value} type="button" role="tab" aria-selected={on}
-              onClick={() => { setBook(b.value); setMonth(""); setDetailMonth(null); if (b.value !== "honey" && accountSection === "cash") setAccountSection("ledger"); }}
+              onClick={() => { setBook(b.value); setMonth(""); setDetailMonth(null); }}
               className="text-left rounded-2xl p-3 md:p-4 border-2 transition-colors"
               style={{ background: on ? C.charcoal : "#fff", color: on ? "#fff" : C.charcoal, borderColor: on ? C.charcoal : C.line }}>
               <span className="flex items-center gap-2 font-bold text-sm md:text-base">{b.value === "honey" ? <Shirt size={18} /> : <ShoppingBag size={18} />}{b.label}</span>
@@ -2672,11 +2672,11 @@ function Accounting({ txns: allTxns = [], repays: allRepays = [], saveEntity, de
           );
         })}
       </div>
-      <nav aria-label="เลือกส่วนบัญชี" className={`grid grid-cols-2 ${book === "honey" ? "md:grid-cols-4" : "md:grid-cols-3"} gap-2 mb-5`}>
+      <nav aria-label="เลือกส่วนบัญชี" className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-5">
         {[
           ['ledger', 'รายรับ–รายจ่าย', `รายการรับจ่ายของ ${bookName}`, BarChart3],
-          // เงินสดที่ร้าน = ลิ้นชักเงินสดหน้าร้าน Honey Studio เท่านั้น
-          ...(book === "honey" ? [['cash', 'เงินสดที่ร้าน', 'เงินเข้า ออก และยอดเงินสด', Wallet]] : []),
+          // สมุดเงินสดแยกตามบัญชี — แต่ละบัญชีมียอดเงินสดของตัวเอง
+          ['cash', book === "honey" ? 'เงินสดที่ร้าน' : 'เงินสด', `เงินเข้า ออก และยอดเงินสด ${bookName}`, Wallet],
           ['advances', 'เงินสำรองจ่าย', 'ยอดค้างคืนและประวัติโอนคืน', Users],
           ['monthly', 'สรุปรายเดือน', 'กราฟและยอดรวมแต่ละเดือน', CalIcon],
         ].map(([key, label, description, Icon]) => (
@@ -2689,7 +2689,7 @@ function Accounting({ txns: allTxns = [], repays: allRepays = [], saveEntity, de
           </button>
         ))}
       </nav>
-      {accountSection === 'cash' && book === "honey" && <CashBook />}
+      {accountSection === 'cash' && <CashBook book={book} />}
 
       {accountSection === 'ledger' && <>
       {/* เลือกเดือน + ส่งออก */}
@@ -2900,7 +2900,7 @@ function Accounting({ txns: allTxns = [], repays: allRepays = [], saveEntity, de
             <div className="flex items-center gap-1 shrink-0">
               {srcBtn("person", "ส่วนบุคคล", !!t.advance, C.red, "#FDECEC")}
               {srcBtn("company", "เงินบริษัท", !!t.transferred, C.green, C.greenBg)}
-              {srcBtn("cash", "เงินสดที่ร้าน", !!t.cashAtShop, C.charcoal, C.goldBg)}
+              {srcBtn("cash", book === "honey" ? "เงินสดที่ร้าน" : "เงินสด", !!t.cashAtShop, C.charcoal, C.goldBg)}
             </div>
           );
           return (
@@ -2926,7 +2926,7 @@ function Accounting({ txns: allTxns = [], repays: allRepays = [], saveEntity, de
                       <AlertTriangle size={12} />สำรองจ่าย · เงินส่วนบุคคล
                     </span>
                   )}
-                  {t.cashAtShop && <span className="text-xs px-2.5 py-1 rounded-full font-bold inline-flex items-center gap-1" style={{ background: C.goldBg, color: C.charcoal }}><Wallet size={12} />เงินสดที่ร้าน</span>}
+                  {t.cashAtShop && <span className="text-xs px-2.5 py-1 rounded-full font-bold inline-flex items-center gap-1" style={{ background: C.goldBg, color: C.charcoal }}><Wallet size={12} />{book === "honey" ? "เงินสดที่ร้าน" : "เงินสด"}</span>}
                   {t.transferred && (
                     <span className="text-[11px] px-2.5 py-1 rounded-full font-bold inline-flex items-center gap-1 whitespace-nowrap" style={{ background: C.greenBg, color: C.green }}>
                       <CheckCircle2 size={12} />เงินส่วนกลางบริษัท

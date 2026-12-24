@@ -18,8 +18,15 @@ test('cash transactions become one rounded cash-book entry', () => {
     desc: 'เบิกเงินสด',
     type: 'out',
     amt: 120,
+    book: '',
   });
   assert.equal(cashEntryFromTransaction({ ...transaction, amt: 120.129 })?.amt, 120.13);
+});
+
+test('cash entries follow the transaction book (Honey Studio vs Thai-Aus)', () => {
+  assert.equal(cashEntryFromTransaction({ ...transaction, book: 'thai-aus' })?.book, 'thai-aus');
+  assert.equal(cashEntryFromTransaction({ ...transaction, book: 'honey' })?.book, '');
+  assert.equal(cashEntryFromTransaction({ ...transaction, book: '' })?.book, '');
 });
 
 test('non-cash and zero-value transactions do not change the cash book', () => {
