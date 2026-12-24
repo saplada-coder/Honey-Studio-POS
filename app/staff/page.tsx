@@ -1889,13 +1889,15 @@ function StockAdjustModal({ info, adjustStock, saveEntity = null, onClose }) {
   const unitPrice = Math.max(0, Number(price) || 0);
   const total = Math.round(unitPrice * n * 100) / 100;
   const channelName = channel === "อื่น ๆ" ? (channelOther.trim() || "อื่น ๆ") : channel;
-  const saleInvalid = isSale && unitPrice <= 0;
+  // ราคาไม่บังคับ: ไม่ใส่ราคา = ตัดสต็อกอย่างเดียว · ใส่ราคา = ตัดสต็อก + ลงรายรับ
+  const saleInvalid = false;
+  const recordIncome = isSale && total > 0;
 
   async function apply() {
     if (n <= 0 || tooMuch || saleInvalid) return;
     setBusy(true); setErr("");
     try {
-      if (isSale) {
+      if (recordIncome) {
         // ลงรายรับก่อน ถ้าบันทึกไม่ได้จะไม่ตัดสต็อก
         const desc = `ขายสินค้าออส ${product.id} ${product.name} × ${n} ${unit} (${baht(unitPrice)}/${unit}) · ช่องทาง ${channelName}${customer.trim() ? ` · ลูกค้า ${customer.trim()}` : ""}`;
         await saveEntity("transactions", { id: genId("T-"), date: todayTH(), desc, cat: "รายรับ-ขาย", type: "in", amt: total, payee: channelName }, null);
@@ -1956,16 +1958,17 @@ function StockAdjustModal({ info, adjustStock, saveEntity = null, onClose }) {
                 className="w-full mt-1 px-3 py-2 text-sm rounded-xl border outline-none" style={{ borderColor: C.line }} />
             </div>
             <div>
-              <label className="text-xs" style={{ color: C.taupe }}>ราคาขายต่อ{unit} (บาท)</label>
-              <input type="number" min={0} step="any" value={price} onChange={e => setPrice(e.target.value)} placeholder="0"
-                className="w-full mt-1 px-3 py-2 text-sm rounded-xl border outline-none" style={{ borderColor: saleInvalid ? C.red : C.line }} />
-              {saleInvalid && <div className="text-[11px] mt-1" style={{ color: C.red }}>กรุณาใส่ราคาขาย</div>}
+              <label className="text-xs" style={{ color: C.taupe }}>ราคาขายต่อ{unit} (บาท) — ไม่ใส่ก็ได้</label>
+              <input type="number" min={0} step="any" value={price} onChange={e => setPrice(e.target.value)} placeholder="เว้นว่างได้"
+                className="w-full mt-1 px-3 py-2 text-sm rounded-xl border outline-none" style={{ borderColor: C.line }} />
             </div>
-            <div className="flex items-center justify-between text-sm px-1">
+            {recordIncome && <div className="flex items-center justify-between text-sm px-1">
               <span style={{ color: C.taupe }}>ยอดขายรวม</span>
               <span className="font-bold" style={{ color: C.green }}>{baht(total)}</span>
-            </div>
-            <div className="text-[11px]" style={{ color: C.taupe }}>กดยืนยันแล้ว ระบบจะตัดสต็อก และลงรายรับ (หมวด รายรับ-ขาย) ในบัญชีรับจ่ายให้อัตโนมัติ</div>
+            </div>}
+            <div className="text-[11px]" style={{ color: C.taupe }}>{recordIncome
+              ? "กดยืนยันแล้ว ระบบจะตัดสต็อก และลงรายรับ (หมวด รายรับ-ขาย) ในบัญชีรับจ่ายให้อัตโนมัติ"
+              : "ไม่ได้ใส่ราคา → ตัดสต็อกอย่างเดียว ไม่ลงบัญชีรับจ่าย"}</div>
           </div>
         )}
         {err && <div className="text-xs px-3 py-2 rounded-lg" style={{ background: C.redBg, color: C.red }}>{err}</div>}
@@ -1974,7 +1977,7 @@ function StockAdjustModal({ info, adjustStock, saveEntity = null, onClose }) {
           <Btn variant="outline" onClick={onClose}>ยกเลิก</Btn>
           <button type="button" onClick={apply} disabled={busy || n <= 0 || tooMuch || saleInvalid}
             className="flex-1 py-2.5 rounded-xl font-medium text-sm text-white transition active:scale-95" style={{ background: color, opacity: (busy || n <= 0 || tooMuch || saleInvalid) ? 0.5 : 1 }}>
-            {busy ? "กำลังบันทึก..." : isSale ? `ยืนยันขาย ${n} ${unit} · ${baht(total)}` : `ยืนยัน ${isOut ? "−" : "+"}${n} ${unit}`}
+            {busy ? "กำลังบันทึก..." : isSale ? (recordIncome ? `ยืนยันขาย ${n} ${unit} · ${baht(total)}` : `ยืนยันขาย ${n} ${unit}`) : `ยืนยัน ${isOut ? "−" : "+"}${n} ${unit}`}
           </button>
         </div>
       </div>
